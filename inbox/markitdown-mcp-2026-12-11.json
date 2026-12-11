@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "tool_name": "MarkItDown MCP",
+  "title": "MarkItDown MCP: документы для ИИ без ручного копирования",
+  "paragraphs": [
+    "Microsoft выпустила локальный MCP-инструмент, который превращает PDF, Word, Excel и PowerPoint в Markdown. Агент получает текст, заголовки и таблицы вместо набора вложений, открытых вручную.",
+    "Тендерная команда может дать агенту текстовые PDF с требованиями и таблицу поставщика, а затем попросить собрать список расхождений. Для старта нужен MCP-клиент, который запускает локальные серверы. Скан без текстового слоя потребует отдельного распознавания."
+  ],
+  "source_url": "https://github.com/microsoft/markitdown/blob/main/packages/markitdown-mcp/README.md",
+  "action_url": "https://github.com/microsoft/markitdown/blob/main/packages/markitdown-mcp/README.md",
+  "action_label": "Открыть инструкцию",
+  "tool_url": "https://github.com/microsoft/markitdown",
+  "cover_title": "Документы для ИИ без копирования",
+  "checked_at": "2026-12-11T18:00:25.105Z"
+}
