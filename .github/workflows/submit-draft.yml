@@ -1,0 +1,42 @@
+name: Submit editorial draft
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'inbox/*.json'
+  workflow_dispatch:
+    inputs:
+      file:
+        description: 'Optional inbox JSON path, for example inbox/flux-video-2026-12-11.json'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: submit-editorial-drafts
+  cancel-in-progress: false
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Submit new inbox files
+        env:
+          DOT_INGEST_API_KEY: ${{ secrets.DOT_INGEST_API_KEY }}
+          GITHUB_EVENT_BEFORE: ${{ github.event.before }}
+          GITHUB_SHA: ${{ github.sha }}
+          MANUAL_FILE: ${{ inputs.file }}
+        run: node scripts/submit-inbox.mjs

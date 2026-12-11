@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Faber Lab — обложка технологий</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="cover" id="cover" aria-label="Обложка поста Faber Lab">
+    <div class="glow glow-lime"></div>
+    <div class="glow glow-pink"></div>
+    <div class="content">
+      <header class="header">
+        <div class="sticker"><span id="tool-name">Название инструмента</span></div>
+        <img class="logo" src="assets/faber-logo.svg" alt="Faber Lab team">
+      </header>
+      <h1 id="cover-title">Заголовок новости</h1>
+      <section class="browser" aria-label="Скриншот инструмента">
+        <div class="browser-inner">
+          <div class="browser-bar"><div class="dots"><i></i><i></i><i></i></div><div class="lime-mark"></div></div>
+          <div class="screenshot-area">
+            <div class="screenshot-placeholder" id="placeholder"><div class="corners"><i></i><i></i><i></i><i></i></div><div class="placeholder-card"><div class="image-icon">⌁</div><div><strong>Вставьте скриншот</strong><small>Вписывается в рамку без обрезки</small></div></div></div>
+            <img id="tool-screenshot" alt="Скриншот инструмента" hidden>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script src="script.js"></script>
+</body>
+</html>

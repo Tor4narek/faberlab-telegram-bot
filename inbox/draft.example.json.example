@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "tool_name": "Название инструмента",
+  "title": "Короткий заголовок поста",
+  "paragraphs": [
+    "Что выпустили и как это работает простыми словами.",
+    "Конкретный сценарий: кому и какую задачу помогает решить."
+  ],
+  "source_url": "https://example.com/official-announcement",
+  "action_url": "https://example.com/demo",
+  "action_label": "Посмотреть демо",
+  "tool_url": "https://example.com/",
+  "cover_title": "Короткий заголовок на обложке",
+  "checked_at": "2026-12-11T12:00:00Z",
+  "editor_note": "Необязательная заметка для редакции"
+}

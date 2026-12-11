@@ -1,0 +1,26 @@
+{
+  "name": "faberlab-telegram-bot",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "node --test",
+    "db:init": "node --env-file=.env.local scripts/init-db.mjs",
+    "db:check": "node --env-file=.env.local scripts/check-db.mjs"
+  },
+  "dependencies": {
+    "@sparticuz/chromium": "^147.0.0",
+    "next": "^16.5.1",
+    "pg": "^8.16.3",
+    "playwright-core": "^1.56.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "workflow": "^5.10.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "pg-mem": "^3.0.5"
+  }
+}
