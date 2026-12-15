@@ -86,3 +86,8 @@ CREATE TABLE IF NOT EXISTS discovered_chats (
   bot_status text,
   last_seen_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS editor_topics (
+  chat_id bigint PRIMARY KEY,
+  topic_id bigint
+);
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS editor_thread_id bigint;

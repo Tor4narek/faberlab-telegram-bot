@@ -32,6 +32,30 @@ function callback(id, action, actor = 11, revision = 1, chat = -1001234567890) {
   return { callback_query: { id: 'callback-id', from: { id: actor }, message: { chat: { id: chat } }, data: `${action}:${id}:${revision}` } };
 }
 
+test('forum commands, edit prompts and confirmations stay in their topic', async () => {
+  const { db, id } = await setup();
+  const calls = [];
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    calls.push({ method: url.split('/').at(-1), payload: JSON.parse(options.body) });
+    return Response.json({ ok: true, result: { message_id: 45 } });
+  };
+  const topic = { chat: { id: -1001234567890, is_forum: true }, message_thread_id: 123, is_topic_message: true };
+  try {
+    await handleTelegramUpdate(db, { message: { ...topic, from: { id: 11 }, text: '/drafts@faberlabbot' } });
+    await handleTelegramUpdate(db, { message: { ...topic, from: { id: 11 }, text: '/settopic' } });
+    assert.equal(Number((await db.query('SELECT topic_id FROM editor_topics')).rows[0].topic_id), 123);
+    const edit = callback(id, 'title');
+    Object.assign(edit.callback_query.message, topic);
+    await handleTelegramUpdate(db, edit);
+    await handleTelegramUpdate(db, { message: { ...topic, from: { id: 11 }, reply_to_message: { message_id: 45 }, text: 'Новый заголовок' } });
+    const sends = calls.filter((call) => call.method === 'sendMessage' || call.method === 'sendPhoto');
+    assert.ok(sends.length >= 5);
+    for (const call of sends) assert.equal(call.payload.message_thread_id, 123);
+    assert.equal(Number((await db.query('SELECT editor_thread_id FROM jobs WHERE input_revision=2')).rows[0].editor_thread_id), 123);
+  } finally { globalThis.fetch = oldFetch; await db.end(); }
+});
+
 test('start menu and draft list show sections, date and cover readiness', async () => {
   const { db } = await setup();
   const calls = [];
