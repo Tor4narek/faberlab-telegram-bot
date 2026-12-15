@@ -16,7 +16,7 @@ test('Dot tasks retain templates, claims, revisions and one publication', async 
     await engine.exec(await readFile(new URL('../db/dot.sql', import.meta.url), 'utf8'));
     await initializeDot(db);
     const template = '00000000-0000-4000-8000-000000000001';
-    const id = await createTask(db, template, { topic:'Заявки' });
+    const id = await createTask(db, template, {});
     const claim = await claimTask(db, id, 'dot');
     await assert.rejects(claimTask(db, id, 'other'));
     const result = { tool_name:'Tool', title:'Заявки', paragraphs:['Первый абзац','Второй абзац'], source_url:'https://example.com/news', action_url:'https://example.com', action_label:'Демо', tool_url:'https://example.com', cover_title:'Заявки', checked_at:'2026-12-15' };
@@ -30,7 +30,7 @@ test('Dot tasks retain templates, claims, revisions and one publication', async 
     await deliver(db, id, edited.revision);
     await assert.rejects(deliver(db, id, edited.revision));
     assert.equal(sends, 1);
-    const email = await createTask(db, '00000000-0000-4000-8000-000000000002', { criteria:'Магазины' });
+    const email = await createTask(db, '00000000-0000-4000-8000-000000000002', {additional_prompt:'Посмотри интернет-магазины'});
     const c = await claimTask(db, email, 'dot');
     const e = await submitTask(db, email, 'dot', c.attempt, { company_name:'Компания', website:'https://example.org', analysis:'Наблюдение', source_urls:['https://example.org'], service_proposal:'Сайт', email_subject:'Идея', email_body:'Здравствуйте' });
     assert.match(formatted(e).body, /Здравствуйте/);
