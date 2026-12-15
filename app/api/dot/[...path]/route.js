@@ -1,7 +1,7 @@
 import { getPool } from '../../../../lib/db.mjs';
 import { DotError, sessionFor, readSession, initializeDot, saveTemplate, createTask, taskById, claimTask, workAction, submitTask, notifyReview, saveReview, reviewAction, prepareCover, deliver, formatted, resolveDelivery, resultExample } from '../../../../lib/dot.mjs';
 import { tg } from '../../../../lib/telegram.mjs';
-import { mailConfig, saveMail, mailTransport } from '../../../../lib/connections.mjs';
+import { mailConfig, saveMail, mailTransport, saveThreads } from '../../../../lib/connections.mjs';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -25,9 +25,11 @@ async function handle(req, context) {
     if (resource === 'settings' && role === 'editor') {
       if (req.method === 'GET') {
         const config = await mailConfig(db);
+        const threads = await mailConfig(db,'threads');
         const mail = config ? {host:config.host,port:config.port,user:config.user,from:config.from,secure:config.secure,configured:true} : { configured:!!process.env.SMTP_URL,from:process.env.SMTP_FROM || '' };
-        return response({ mail, telegram: { configured:!!process.env.TELEGRAM_BOT_TOKEN,editor_chat:process.env.EDITOR_CHAT_ID } });
+        return response({ mail, threads:{configured:!!threads,username:threads?.username||''},telegram: { configured:!!process.env.TELEGRAM_BOT_TOKEN,editor_chat:process.env.EDITOR_CHAT_ID } });
       }
+      if (id === 'threads') return response(await saveThreads(db,body.token));
       if (action === 'test' || id === 'test') {
         const { transport } = await mailTransport(db); await transport.verify();
         return response({ ok:true });
@@ -82,7 +84,7 @@ async function handle(req, context) {
           if (action === 'review') return response({ row: await saveReview(db, id, body.revision, body.result, body.settings) });
           if (['revise','close','reject'].includes(action)) return response({ row: await reviewAction(db, id, body.revision, action, body.comment) });
           if (action === 'cover') { await prepareCover(db, id, body.revision, body.image); return response({ ok: true }); }
-          if (action === 'send') return response({ external: await deliver(db, id, body.revision) });
+          if (action === 'send') return response({ external: await deliver(db, id, body.revision,body.platform||'telegram') });
           if (action === 'resolve') return response({ row: await resolveDelivery(db, id, body.revision, body.sent, body.reference) });
           if (action === 'answer' || action === 'cancel') {
             const r = await db.query("UPDATE dot_tasks SET status=$1,question=$2,owner=NULL,attempt=NULL,lease_until=NULL,updated_at=now() WHERE id=$3 AND status=ANY($4::text[]) RETURNING *", [action === 'answer' ? 'new' : 'closed', body.comment || '', id, action === 'answer' ? ['blocked'] : ['new','working','blocked']]);

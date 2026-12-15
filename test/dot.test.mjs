@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import { initializeDot, createTask, claimTask, submitTask, saveReview, reviewAction, formatted, deliver, saveTemplate, sessionFor, readSession } from '../lib/dot.mjs';
+import { saveThreads } from '../lib/connections.mjs';
 
 test('Dot tasks retain templates, claims, revisions and one publication', async () => {
   const engine = new PGlite();
@@ -30,6 +31,21 @@ test('Dot tasks retain templates, claims, revisions and one publication', async 
     await deliver(db, id, edited.revision);
     await assert.rejects(deliver(db, id, edited.revision));
     assert.equal(sends, 1);
+    // Connecting Threads reads the profile. Publishing creates a container and
+    // publishes it, without sending to Telegram again.
+    process.env.DOT_SESSION_SECRET='test-dual-platform';
+    globalThis.fetch=async (url,options)=>{
+      if(url.includes('/me?')) return Response.json({id:'thread-user',username:'faber'});
+      assert.match(url,/graph\.threads\.net/);
+      if(url.endsWith('/threads')) assert.equal(JSON.parse(options.body).text,'Заявки\nПодпись');
+      sends++;
+      return Response.json({id:url.endsWith('/threads_publish')?'published-thread':'container'});
+    };
+    await saveThreads(db,'fake-thread-token');
+    await deliver(db,id,edited.revision,'threads');
+    await assert.rejects(deliver(db,id,edited.revision,'threads'));
+    assert.equal(sends,3);
+    assert.equal((await db.query('SELECT platform FROM dot_publications WHERE task_id=$1',[id])).rows.length,2);
     const email = await createTask(db, '00000000-0000-4000-8000-000000000002', {additional_prompt:'Посмотри интернет-магазины'});
     const c = await claimTask(db, email, 'dot');
     const e = await submitTask(db, email, 'dot', c.attempt, { company_name:'Компания', website:'https://example.org', analysis:'Наблюдение', source_urls:['https://example.org'], service_proposal:'Сайт', email_subject:'Идея', email_body:'Здравствуйте' });

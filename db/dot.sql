@@ -24,3 +24,9 @@ CREATE TABLE IF NOT EXISTS dot_assets (
 CREATE TABLE IF NOT EXISTS dot_connections (
  id text PRIMARY KEY, encrypted text NOT NULL
 );
+CREATE TABLE IF NOT EXISTS dot_publications (
+ task_id uuid NOT NULL REFERENCES dot_tasks(id), platform text NOT NULL,
+ revision integer NOT NULL, status text NOT NULL, external_id text,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(task_id,platform)
+);
