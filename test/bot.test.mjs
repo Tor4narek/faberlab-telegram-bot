@@ -33,7 +33,7 @@ function callback(id, action, actor = 11, revision = 1, chat = -1001234567890) {
   return { callback_query: { id: 'callback-id', from: { id: actor }, message: { chat: { id: chat } }, data: `${action}:${id}:${revision}` } };
 }
 
-test('library navigation opens, edits, archives and returns without publishing', async () => {
+test('library navigation opens and returns without publishing or archiving', async () => {
   const { db, id } = await setup();
   const calls = [];
   let next = 100;
@@ -60,11 +60,7 @@ test('library navigation opens, edits, archives and returns without publishing',
     assert.ok(calls.some(c => c.method === 'sendMessage' && c.payload.text.includes('Опубликовать этот пост')));
     await click(`publish:${id}:1`, 102);
     assert.equal((await getDraft(db, id)).status, 'draft');
-    await click(actions.find(d => d?.startsWith('archive:')), 102);
-    assert.equal((await getDraft(db, id)).status, 'archived');
-    await click('nav:r:0', 105);
-    const archive = calls.filter(c => c.method === 'sendMessage').at(-1).payload;
-    assert.ok(archive.reply_markup.inline_keyboard.flat().some(b => b.callback_data?.startsWith('v:')));
+    assert.ok(!actions.some(d=>d?.startsWith('archive:')));
     await click('nav:a:0', 106);
     assert.ok(calls.some(c => c.method === 'deleteMessage' && c.payload.message_id === 106));
   } finally { globalThis.fetch = oldFetch; await db.end(); }
@@ -266,7 +262,7 @@ test('private test channel uses its own post link for reconciliation', async () 
   } finally { globalThis.fetch = oldFetch; await db.end(); }
 });
 
-test('two editors share the queue and can archive and restore a draft', async () => {
+test('two editors share the queue and old archive buttons cannot hide posts', async () => {
   const { db, id } = await setup();
   const calls = [];
   const oldFetch = globalThis.fetch;
@@ -279,10 +275,10 @@ test('two editors share the queue and can archive and restore a draft', async ()
     await handleTelegramUpdate(db, { message: { from: { id: 22 }, chat: { id: -1001234567890 }, text: '/drafts' } });
     assert.equal(calls.filter((call) => call.payload.text?.includes('Посты')).length, 2);
     await handleTelegramUpdate(db, callback(id, 'archive', 22));
-    assert.equal((await getDraft(db, id)).status, 'archived');
+    assert.equal((await getDraft(db, id)).status, 'draft');
     await handleTelegramUpdate(db, callback(id, 'restore', 11, 2));
     assert.equal((await getDraft(db, id)).status, 'draft');
-    assert.equal((await getDraft(db, id)).revision, 3);
+    assert.equal((await getDraft(db, id)).revision, 1);
   } finally { globalThis.fetch = oldFetch; await db.end(); }
 });
 

@@ -2,6 +2,7 @@ import { getPool } from '../../../../lib/db.mjs';
 import { DotError, sessionFor, readSession, initializeDot, saveTemplate, createTask, taskById, claimTask, workAction, submitTask, notifyReview, saveReview, reviewAction, prepareCover, deliver, formatted, resolveDelivery, resultExample } from '../../../../lib/dot.mjs';
 import { tg } from '../../../../lib/telegram.mjs';
 import { mailConfig, saveMail, mailTransport, saveThreads } from '../../../../lib/connections.mjs';
+import { legacyPost, legacyAction } from '../../../../lib/legacy-posts.mjs';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -22,6 +23,12 @@ async function handle(req, context) {
     const db = getPool();
     await initializeDot(db);
     if (resource === 'me') return response({ role });
+    if(resource==='posts'&&role==='editor') {
+      if(!id&&req.method==='GET') return response({rows:(await db.query('SELECT * FROM drafts ORDER BY created_at DESC')).rows.map(legacyPost)});
+      const result=await legacyAction(db,id,req.method==='GET'?(action||'get'):action,body);
+      if(result.image) return new Response(result.image,{headers:{'Content-Type':result.image[0]===255?'image/jpeg':'image/png','Cache-Control':'no-store'}});
+      return response(result);
+    }
     if (resource === 'settings' && role === 'editor') {
       if (req.method === 'GET') {
         const config = await mailConfig(db);
