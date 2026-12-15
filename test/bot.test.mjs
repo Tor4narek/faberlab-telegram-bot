@@ -29,8 +29,67 @@ async function setup() {
 }
 
 function callback(id, action, actor = 11, revision = 1, chat = -1001234567890) {
+  if (action === 'publish') action = 'sendpub';
   return { callback_query: { id: 'callback-id', from: { id: actor }, message: { chat: { id: chat } }, data: `${action}:${id}:${revision}` } };
 }
+
+test('library navigation opens, edits, archives and returns without publishing', async () => {
+  const { db, id } = await setup();
+  const calls = [];
+  let next = 100;
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    const method = url.split('/').at(-1), payload = JSON.parse(options.body);
+    calls.push({ method, payload });
+    return Response.json({ ok: true, result: { message_id: next++ } });
+  };
+  const click = (data, messageId) => handleTelegramUpdate(db, { callback_query: {
+    id: 'cb', from: { id: 11 }, message: { chat: { id: -1001234567890 }, message_id: messageId, message_thread_id: 123, is_topic_message: true }, data,
+  } });
+  try {
+    await handleTelegramUpdate(db, { message: { from: { id: 11 }, chat: { id: -1001234567890 }, text: '/drafts' } });
+    const list = calls.find(c => c.method === 'sendMessage').payload;
+    const open = list.reply_markup.inline_keyboard.flat().find(b => b.callback_data.startsWith('v:')).callback_data;
+    await click(open, 100);
+    assert.ok(calls.some(c => c.method === 'deleteMessage' && c.payload.message_id === 100));
+    const card = calls.find(c => c.method === 'sendPhoto').payload;
+    assert.equal(card.message_thread_id, 123);
+    const actions = card.reply_markup.inline_keyboard.flat().map(b => b.callback_data);
+    await click(actions.find(d => d?.startsWith('askpub:')), 102);
+    assert.equal(calls.filter(c => c.method === 'sendPhoto' && c.payload.chat_id === '@faberlabteam').length, 0);
+    assert.ok(calls.some(c => c.method === 'sendMessage' && c.payload.text.includes('Опубликовать этот пост')));
+    await click(`publish:${id}:1`, 102);
+    assert.equal((await getDraft(db, id)).status, 'draft');
+    await click(actions.find(d => d?.startsWith('archive:')), 102);
+    assert.equal((await getDraft(db, id)).status, 'archived');
+    await click('nav:r:0', 105);
+    const archive = calls.filter(c => c.method === 'sendMessage').at(-1).payload;
+    assert.ok(archive.reply_markup.inline_keyboard.flat().some(b => b.callback_data?.startsWith('v:')));
+    await click('nav:a:0', 106);
+    assert.ok(calls.some(c => c.method === 'deleteMessage' && c.payload.message_id === 106));
+  } finally { globalThis.fetch = oldFetch; await db.end(); }
+});
+
+test('saving from a panel replaces it and removes the bot prompt', async () => {
+  const { db, id } = await setup();
+  const calls = [];
+  let next = 200;
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    calls.push({ method: url.split('/').at(-1), payload: JSON.parse(options.body), id: next });
+    return Response.json({ ok: true, result: { message_id: next++ } });
+  };
+  try {
+    await handleTelegramUpdate(db, { callback_query: {
+      id: 'c', from: { id: 11 }, message: { chat: { id: -1001234567890 }, message_id: 150 }, data: `title:${id}:1:a:0`,
+    } });
+    const prompt = calls.find(c => c.method === 'sendMessage').id;
+    await handleTelegramUpdate(db, { message: { from: { id: 11 }, chat: { id: -1001234567890 }, reply_to_message: { message_id: prompt }, text: 'Новый заголовок' } });
+    assert.equal((await getDraft(db, id)).payload.cover_title, 'Новый заголовок');
+    for (const messageId of [prompt, 150]) assert.ok(calls.some(c => c.method === 'deleteMessage' && c.payload.message_id === messageId));
+    assert.equal((await db.query('SELECT * FROM edit_sessions')).rowCount, 0);
+  } finally { globalThis.fetch = oldFetch; await db.end(); }
+});
 
 test('forum commands, edit prompts and confirmations stay in their topic', async () => {
   const { db, id } = await setup();
@@ -68,8 +127,8 @@ test('start menu and draft list show sections, date and cover readiness', async 
     const message = (text) => ({ message: { from: { id: 11 }, chat: { id: -1001234567890 }, text } });
     await handleTelegramUpdate(db, message('/start'));
     await handleTelegramUpdate(db, message('/drafts@faberlabbot'));
-    assert.equal(calls[0].payload.reply_markup.inline_keyboard[0][0].text, 'Черновики');
-    assert.match(calls[1].payload.reply_markup.inline_keyboard[0][0].text, /Example AI · \d\d\.\d\d · готова/);
+    assert.match(calls[0].payload.text, /Посты/);
+    assert.match(calls[1].payload.reply_markup.inline_keyboard.flat().find(b => b.callback_data.startsWith('v:')).text, /Поиск по документам · Черновик/);
   } finally { globalThis.fetch = oldFetch; await db.end(); }
 });
 
@@ -85,7 +144,7 @@ test('uncertain publications remain visible in their own list', async () => {
   try {
     await handleTelegramUpdate(db, { message: { from: { id: 11 }, chat: { id: -1001234567890 }, text: '/uncertain@faberlabbot' } });
     assert.match(calls[0].payload.text, /Проверить публикацию/);
-    assert.match(calls[0].payload.reply_markup.inline_keyboard[0][0].callback_data, new RegExp(id));
+    assert.ok(calls[0].payload.reply_markup.inline_keyboard.flat().some(b => b.callback_data.includes(id)));
   } finally { globalThis.fetch = oldFetch; await db.end(); }
 });
 
@@ -218,7 +277,7 @@ test('two editors share the queue and can archive and restore a draft', async ()
   try {
     await handleTelegramUpdate(db, { message: { from: { id: 11 }, chat: { id: -1001234567890 }, text: '/drafts@faberlabbot' } });
     await handleTelegramUpdate(db, { message: { from: { id: 22 }, chat: { id: -1001234567890 }, text: '/drafts' } });
-    assert.equal(calls.filter((call) => call.payload.text?.startsWith('Черновики')).length, 2);
+    assert.equal(calls.filter((call) => call.payload.text?.includes('Посты')).length, 2);
     await handleTelegramUpdate(db, callback(id, 'archive', 22));
     assert.equal((await getDraft(db, id)).status, 'archived');
     await handleTelegramUpdate(db, callback(id, 'restore', 11, 2));

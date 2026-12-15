@@ -44,7 +44,7 @@ test('render job makes a branded fallback and stores Telegram file_id', async ()
     const saved = await getDraft(db, row.id);
     assert.equal(saved.image_file_id, 'photo-1');
     assert.equal(saved.render_status, 'fallback');
-    assert.deepEqual(methods, ['sendPhoto', 'sendMessage']);
+    assert.deepEqual(methods, ['sendPhoto', 'editMessageCaption']);
     assert.equal((await processRenderJob(db, jobId)).skipped, true);
   } finally { globalThis.fetch = oldFetch; await db.end(); }
 });

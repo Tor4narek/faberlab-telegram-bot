@@ -91,3 +91,6 @@ CREATE TABLE IF NOT EXISTS editor_topics (
   topic_id bigint
 );
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS editor_thread_id bigint;
+ALTER TABLE edit_sessions ADD COLUMN IF NOT EXISTS panel_message_id bigint;
+ALTER TABLE edit_sessions ADD COLUMN IF NOT EXISTS panel_filter text;
+ALTER TABLE edit_sessions ADD COLUMN IF NOT EXISTS panel_offset integer;

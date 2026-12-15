@@ -48,6 +48,8 @@ test('Dot request → cover → team edit → one channel publication', async ()
     await handleTelegramUpdate(db, { message: { from: { id: 11 }, chat: { id: -1001234567890 }, reply_to_message: { message_id: 55 }, text: 'Обновлённый заголовок\n\nНовый первый абзац.\n\nКонкретный пример для поддержки.' } });
     assert.equal((await getDraft(db, id)).revision, 2);
     await handleTelegramUpdate(db, { callback_query: { id: 'c2', from: { id: 22 }, message: { chat: { id: -1001234567890 } }, data: `publish:${id}:2` } });
+    assert.equal((await getDraft(db, id)).status, 'draft');
+    await handleTelegramUpdate(db, { callback_query: { id: 'c3', from: { id: 22 }, message: { chat: { id: -1001234567890 } }, data: `sendpub:${id}:2` } });
     assert.equal((await getDraft(db, id)).status, 'published');
     assert.equal((await db.query("SELECT id FROM publications WHERE status='published'")).rows.length, 1);
     const channelSends = calls.filter((call) => call.method === 'sendPhoto' && call.payload.chat_id === '@test_faberlab');
