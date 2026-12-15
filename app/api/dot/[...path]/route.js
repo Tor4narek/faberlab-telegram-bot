@@ -1,6 +1,7 @@
 import { getPool } from '../../../../lib/db.mjs';
 import { DotError, sessionFor, readSession, initializeDot, saveTemplate, createTask, taskById, claimTask, workAction, submitTask, notifyReview, saveReview, reviewAction, prepareCover, deliver, formatted, resolveDelivery, resultExample } from '../../../../lib/dot.mjs';
 import { tg } from '../../../../lib/telegram.mjs';
+import { mailConfig, saveMail, mailTransport } from '../../../../lib/connections.mjs';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -21,6 +22,18 @@ async function handle(req, context) {
     const db = getPool();
     await initializeDot(db);
     if (resource === 'me') return response({ role });
+    if (resource === 'settings' && role === 'editor') {
+      if (req.method === 'GET') {
+        const config = await mailConfig(db);
+        const mail = config ? {host:config.host,port:config.port,user:config.user,from:config.from,secure:config.secure,configured:true} : { configured:!!process.env.SMTP_URL,from:process.env.SMTP_FROM || '' };
+        return response({ mail, telegram: { configured:!!process.env.TELEGRAM_BOT_TOKEN,editor_chat:process.env.EDITOR_CHAT_ID } });
+      }
+      if (action === 'test' || id === 'test') {
+        const { transport } = await mailTransport(db); await transport.verify();
+        return response({ ok:true });
+      }
+      await saveMail(db,body); return response({ok:true});
+    }
     if (resource === 'templates') {
       if (req.method === 'GET') return response({ rows: (await db.query('SELECT * FROM dot_templates ORDER BY updated_at DESC')).rows });
       if (role === 'editor') return response({ id: await saveTemplate(db, id || null, body) });
@@ -44,6 +57,12 @@ async function handle(req, context) {
       if (!id && req.method === 'POST' && role === 'editor') return response({ id: await createTask(db, body.template_id, body.inputs) });
       if (id && req.method === 'GET') {
         const row = await taskById(db, id);
+        if (action === 'image') {
+          const asset = (await db.query('SELECT image FROM dot_assets WHERE task_id=$1 AND revision=$2',[id,row.revision])).rows[0];
+          if (!asset) return response({error:'Обложка не готова'},404);
+          const image = asset.image;
+          return new Response(image,{headers:{'Content-Type':image[0] === 255 ? 'image/jpeg' : 'image/png','Cache-Control':'no-store'}});
+        }
         return response({ row, example: resultExample(row.snapshot) });
       }
       if (id && req.method === 'POST') {
@@ -71,6 +90,10 @@ async function handle(req, context) {
             return response({ row: r.rows[0] });
           }
           if (action === 'preview') return response({ output: formatted(await taskById(db, id)) });
+          if (action === 'save-template') {
+            const row = await taskById(db,id);
+            return response({id:await saveTemplate(db,row.template_id,{...row.snapshot,...row.settings})});
+          }
         }
       }
     }

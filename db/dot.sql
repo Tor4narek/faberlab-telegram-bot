@@ -21,3 +21,6 @@ CREATE TABLE IF NOT EXISTS dot_companies (
 CREATE TABLE IF NOT EXISTS dot_assets (
  task_id uuid PRIMARY KEY REFERENCES dot_tasks(id), revision integer NOT NULL, image bytea NOT NULL
 );
+CREATE TABLE IF NOT EXISTS dot_connections (
+ id text PRIMARY KEY, encrypted text NOT NULL
+);
