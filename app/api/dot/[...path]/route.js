@@ -1,0 +1,82 @@
+import { getPool } from '../../../../lib/db.mjs';
+import { DotError, sessionFor, readSession, initializeDot, saveTemplate, createTask, taskById, claimTask, workAction, submitTask, notifyReview, saveReview, reviewAction, prepareCover, deliver, formatted, resolveDelivery, resultExample } from '../../../../lib/dot.mjs';
+import { tg } from '../../../../lib/telegram.mjs';
+
+export const runtime = 'nodejs';
+export const maxDuration = 60;
+const response = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
+async function handle(req, context) {
+  try {
+    const { path } = await context.params;
+    const [resource, id, action] = path;
+    const role = readSession(req.headers.get('cookie')?.split('; ').find(x => x.startsWith('dot_session='))?.slice(12));
+    if (req.method === 'POST' && req.headers.get('origin') && new URL(req.headers.get('origin')).host !== new URL(req.url).host) return response({ error: 'Forbidden' }, 403);
+    const body = req.method === 'POST' ? await req.json() : {};
+    if (resource === 'login' && req.method === 'POST') {
+      const token = sessionFor(body.password);
+      return Response.json({ role: readSession(token) }, { headers: { 'Set-Cookie': 'dot_session=' + token + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800' + (new URL(req.url).protocol === 'https:' ? '; Secure' : ''), 'Cache-Control': 'no-store' } });
+    }
+    if (resource === 'logout') return Response.json({ ok: true }, { headers: { 'Set-Cookie': 'dot_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' } });
+    if (!role) return response({ error: 'Войдите в систему' }, 401);
+    const db = getPool();
+    await initializeDot(db);
+    if (resource === 'me') return response({ role });
+    if (resource === 'templates') {
+      if (req.method === 'GET') return response({ rows: (await db.query('SELECT * FROM dot_templates ORDER BY updated_at DESC')).rows });
+      if (role === 'editor') return response({ id: await saveTemplate(db, id || null, body) });
+    }
+    if (resource === 'channels' && role === 'editor') {
+      if (req.method === 'GET') return response({ rows: (await db.query('SELECT * FROM dot_channels ORDER BY label')).rows });
+      const chat = await tg('getChat', { chat_id: body.id });
+      const bot = await tg('getMe', {});
+      const member = await tg('getChatMember', { chat_id: chat.id, user_id: bot.id });
+      if (chat.type !== 'channel' || !(member.can_post_messages || member.status === 'creator')) throw new DotError('Боту нужны права публикации в канале');
+      await db.query('INSERT INTO dot_channels(id,label) VALUES ($1,$2) ON CONFLICT(id) DO UPDATE SET label=$2', [String(chat.id), chat.title]);
+      return response({ id: String(chat.id), label: chat.title });
+    }
+    if (resource === 'tasks') {
+      if (!id && req.method === 'GET') {
+        await db.query("UPDATE dot_tasks SET status='new',owner=NULL,attempt=NULL,lease_until=NULL WHERE status='working' AND lease_until<now()");
+        await db.query("UPDATE dot_tasks SET status='unknown',delivery='Проверьте отправку' WHERE status='sending' AND updated_at<now()-interval '5 minutes'");
+        const rows = (await db.query('SELECT * FROM dot_tasks ORDER BY created_at DESC LIMIT 200')).rows;
+        return response({ rows });
+      }
+      if (!id && req.method === 'POST' && role === 'editor') return response({ id: await createTask(db, body.template_id, body.inputs) });
+      if (id && req.method === 'GET') {
+        const row = await taskById(db, id);
+        return response({ row, example: resultExample(row.snapshot) });
+      }
+      if (id && req.method === 'POST') {
+        if (role === 'dot' && action === 'claim') return response({ row: await claimTask(db, id, 'dot') });
+        if (role === 'dot' && ['heartbeat','release','block'].includes(action)) return response({ row: await workAction(db, id, 'dot', body.attempt, action, body.question) });
+        if (role === 'dot' && action === 'result') {
+          const row = await submitTask(db, id, 'dot', body.attempt, body.result);
+          if (!row.duplicate) {
+            if (row.snapshot.process === 'post' && row.snapshot.cover === 'faber') {
+              await prepareCover(db, id, row.revision).catch(error => console.error('Обложка Dot', error.message));
+            }
+            await notifyReview(row, db).catch(error => console.error('Уведомление Dot', error.message));
+          }
+          return response({ row });
+        }
+        if (role === 'editor') {
+          if (action === 'review') return response({ row: await saveReview(db, id, body.revision, body.result, body.settings) });
+          if (['revise','close','reject'].includes(action)) return response({ row: await reviewAction(db, id, body.revision, action, body.comment) });
+          if (action === 'cover') { await prepareCover(db, id, body.revision, body.image); return response({ ok: true }); }
+          if (action === 'send') return response({ external: await deliver(db, id, body.revision) });
+          if (action === 'resolve') return response({ row: await resolveDelivery(db, id, body.revision, body.sent, body.reference) });
+          if (action === 'answer' || action === 'cancel') {
+            const r = await db.query("UPDATE dot_tasks SET status=$1,question=$2,owner=NULL,attempt=NULL,lease_until=NULL,updated_at=now() WHERE id=$3 AND status=ANY($4::text[]) RETURNING *", [action === 'answer' ? 'new' : 'closed', body.comment || '', id, action === 'answer' ? ['blocked'] : ['new','working','blocked']]);
+            if (!r.rowCount) throw new DotError('Статус изменился', 409);
+            return response({ row: r.rows[0] });
+          }
+          if (action === 'preview') return response({ output: formatted(await taskById(db, id)) });
+        }
+      }
+    }
+    return response({ error: 'Действие недоступно' }, 403);
+  } catch (error) {
+    return response({ error: error instanceof DotError ? error.message : 'Ошибка обработки запроса' }, error.status || 400);
+  }
+}
+export { handle as GET, handle as POST };
