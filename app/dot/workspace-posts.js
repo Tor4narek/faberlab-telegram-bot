@@ -99,10 +99,17 @@ function PostEditor({id:initialId,destinations,templates,onBack,onCreated,onOpen
   const [published,setPublished]=useState(false),[deliveries,setDeliveries]=useState([]),[editingPublished,setEditingPublished]=useState(false);
   const [conflict,setConflict]=useState(null),[otherTarget,setOtherTarget]=useState(''),[viewTarget,setViewTarget]=useState('');
   const [pendingDelivery,setPendingDelivery]=useState(null);
+  const [settingsOpen,setSettingsOpen]=useState(false);
+  const [canvasView,setCanvasView]=useState('edit');
   const [origin,setOrigin]=useState('manual');
   const state=useRef({id:initialId,revision:0,doc:emptyDocument(),saved:'',key:crypto.randomUUID(),queue:null});
   const callbacks=useRef({onCreated,onBack});callbacks.current={onCreated,onBack};
   const timer=useRef(null);
+  useEffect(()=>{
+    const key=e=>{if(e.key==='Escape')setSettingsOpen(false);};
+    window.addEventListener('keydown',key);
+    return ()=>window.removeEventListener('keydown',key);
+  },[]);
   useEffect(()=>{
     if(!initialId)return;
     let live=true;
@@ -302,9 +309,10 @@ function PostEditor({id:initialId,destinations,templates,onBack,onCreated,onOpen
     {error&&<p role="alert">{error}</p>}
     <PostPreview document={deliveries.find(d=>d.target===viewTarget&&d.status==='sent')?.document||doc} target={viewTarget} channelLabel={destinations.find(d=>d.id===viewTarget)?.label}/>
   </section>;
-  return <section className="post-editor">
+  return <section className="post-editor post-editor-fullscreen">
     <div className="post-editor-head"><button onClick={()=>act(leave)}>← Посты</button><span role="status">{saveState||'Новый черновик'}</span>
-      {button('Сохранить',()=>save(true))}<button disabled={busy||!!pendingDelivery} onClick={()=>act(check)}>Проверить и опубликовать</button></div>
+      <div className="post-head-actions"><button type="button" aria-expanded={settingsOpen} aria-controls="post-settings-drawer" onClick={()=>setSettingsOpen(true)}>⚙ Настройки поста</button>
+      {button('Сохранить',()=>save(true))}<button className="primary-action" disabled={busy||!!pendingDelivery} onClick={()=>act(check)}>Проверить и опубликовать</button></div></div>
     {error&&<p role="alert" className="error">{error}</p>}
     {pendingDelivery&&<p role="status">Публикация в очереди. Можно закрыть страницу.</p>}
     {conflict&&<div className="panel" role="alert"><h3>Пост изменил другой редактор</h3>
@@ -330,23 +338,36 @@ function PostEditor({id:initialId,destinations,templates,onBack,onCreated,onOpen
           {platforms.map(p=><option key={p} value={p}>Версия {platformLabels[p]||p}</option>)}
           {destinations.map(d=><option key={d.id} value={d.id}>Для канала {d.label}</option>)}</select>
         }
-        <button className={mode==='visual'?'active':''} onClick={showVisual}>Визуально</button>
-        <button className={mode==='source'?'active':''} onClick={()=>setMode('source')}>Markdown</button>
+        <button className={mode==='visual'&&canvasView==='edit'?'active':''} onClick={()=>{setCanvasView('edit');showVisual();}}>Визуально</button>
+        <button className={mode==='source'&&canvasView==='edit'?'active':''} onClick={()=>{setCanvasView('edit');setMode('source');}}>Markdown</button>
+        <button className={canvasView==='preview'?'active':''} onClick={()=>setCanvasView('preview')}>Предпросмотр</button>
       </div>
+      {canvasView==='edit'&&<div className="post-canvas">
+      {doc.cover.mode!=='none'&&doc.cover.assetId&&!doc.cover.below&&<button type="button" className="canvas-cover" onClick={()=>setSettingsOpen(true)} title="Настроить обложку"><img src={apiRoot+'media/'+doc.cover.assetId} alt="Обложка поста"/><span>Изменить обложку</span></button>}
       {mode==='visual'?<RichEditor key={variant} markdown={markdown} onChange={setMarkdown} upload={upload}/>:
         <textarea className="markdown-source" aria-label="Markdown" value={markdown} onChange={e=>setMarkdown(e.target.value)}/>}
       {mode==='source'&&footerEnabled&&(doc.hashtags||doc.signature)&&<div className="panel">
         <small>Автоматический подвал</small><pre>{[doc.hashtags,doc.signature].filter(Boolean).join('\n\n')}</pre>
         {button('Вставить в текст',async()=>insertFooter())}
       </div>}
-      {variant==='base'&&<label className="check"><input type="checkbox" checked={doc.includeFooter!==false}
-        onChange={e=>field('includeFooter',e.target.checked)}/>Добавлять подпись и хэштеги</label>}
       {!editingPublished&&variant!=='base'&&doc.variants[variant]&&button('Использовать основной текст',async()=>{
         const variants={...doc.variants};delete variants[variant];field('variants',variants);setVariant('base');
       })}
-      {variant!=='base'&&<label className="check"><input type="checkbox" checked={footerEnabled}
-        onChange={e=>field('variants',{...doc.variants,[variant]:{markdown,...doc.variants[variant],includeFooter:e.target.checked}})}/>Добавлять подпись и хэштеги</label>}
-      <details className="post-options" open><summary>Оформление и публикация</summary>
+      {footerEnabled&&(doc.hashtags||doc.signature)&&mode==='visual'&&<div className="canvas-footer"><small>Подпись и хэштеги · <button type="button" onClick={()=>setSettingsOpen(true)}>Настроить</button></small><pre>{[doc.hashtags,doc.signature].filter(Boolean).join('\n\n')}</pre></div>}
+      {doc.cover.mode!=='none'&&doc.cover.assetId&&doc.cover.below&&<button type="button" className="canvas-cover" onClick={()=>setSettingsOpen(true)}><img src={apiRoot+'media/'+doc.cover.assetId} alt="Обложка поста"/><span>Изменить обложку</span></button>}
+      {doc.buttons.length>0&&<div className="canvas-buttons">{doc.buttons.map((b,i)=><button type="button" key={i} onClick={()=>setSettingsOpen(true)}>{b.text||'Кнопка'} ↗</button>)}</div>}
+      </div>}
+      {canvasView==='preview'&&<PostPreview document={doc} target={editingPublished?doc.target:variant==='base'?doc.target:variant} channelLabel={destinations.find(d=>d.id===doc.target)?.label}/>}
+    </div></div>
+    <div className={'post-drawer-layer '+(settingsOpen?'is-open':'')} aria-hidden={!settingsOpen} inert={!settingsOpen}>
+      <button className="post-drawer-backdrop" aria-label="Закрыть настройки" onClick={()=>setSettingsOpen(false)}/>
+      <aside id="post-settings-drawer" className="post-drawer" aria-label="Настройки поста">
+        <div className="post-drawer-head"><div><small>FABER LAB / ПОСТ</small><h2>Настройки</h2></div><button type="button" aria-label="Закрыть панель" onClick={()=>setSettingsOpen(false)}>✕</button></div>
+      <div className="post-options">
+        {variant==='base'&&<label className="check"><input type="checkbox" checked={doc.includeFooter!==false}
+          onChange={e=>field('includeFooter',e.target.checked)}/>Добавлять подпись и хэштеги</label>}
+        {variant!=='base'&&<label className="check"><input type="checkbox" checked={footerEnabled}
+          onChange={e=>field('variants',{...doc.variants,[variant]:{markdown,...doc.variants[variant],includeFooter:e.target.checked}})}/>Добавлять подпись и хэштеги</label>}
         {!editingPublished&&<label>Канал<select aria-label="Канал" value={doc.target} onChange={e=>{field('target',e.target.value);setVariant('base');}}><option value="">Выберите площадку</option>
           {destinations.map(d=><option key={d.id} value={d.id}>{d.label}</option>)}</select></label>
         }
@@ -379,8 +400,7 @@ function PostEditor({id:initialId,destinations,templates,onBack,onCreated,onOpen
         </div>)}
         <button onClick={()=>field('buttons',[...doc.buttons,{text:'Кнопка',url:'https://',row:doc.buttons.length}])}>＋ Кнопка</button>
         {['silent','protect','linkPreview'].map(k=><label className="check" key={k}><input type="checkbox" checked={!!doc.options[k]} onChange={e=>field('options',{...doc.options,[k]:e.target.checked})}/>{k==='silent'?'Без звука':k==='protect'?'Защитить от пересылки':'Карточка ссылки'}</label>)}
-      </details>
-    </div><PostPreview document={doc} target={editingPublished?doc.target:variant==='base'?doc.target:variant} channelLabel={destinations.find(d=>d.id===doc.target)?.label}/></div>
+      </div></aside></div>
     {preview&&<div role="dialog" aria-modal="true" className="publish-dialog"><div className="panel"><h3>Проверка публикации</h3>
       <p>{destinations.find(d=>d.id===preview.target)?.label||preview.target} · {preview.plan.method}</p>
       <pre>{preview.plan.text||preview.markdown}</pre>

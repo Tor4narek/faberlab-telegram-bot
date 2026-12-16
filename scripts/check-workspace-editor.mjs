@@ -46,7 +46,10 @@ try {
   await page.getByText('Пост изменил другой редактор').waitFor();
   await page.getByRole('button',{name:'Сохранить мой текст поверх'}).click();
   await page.getByText('Сохранено',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'⚙ Настройки поста'}).click();
   await page.getByLabel('Канал',{exact:true}).selectOption('telegram:-1001');
+  await page.getByRole('button',{name:'Закрыть панель'}).click();
+  await page.getByRole('button',{name:'Предпросмотр',exact:true}).click();
   for(const profile of ['desktop','android','apple']){
     await page.getByLabel('Устройство Telegram').selectOption(profile);
     await page.locator('.tg-table').waitFor();

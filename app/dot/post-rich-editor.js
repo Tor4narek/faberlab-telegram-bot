@@ -16,7 +16,7 @@ const directives = [
 export default function PostRichEditor({markdown,onChange,upload}) {
   const ref = useRef(null);
   const [menu,setMenu]=useState(false);
-  const snippets=[['Заголовок','## Заголовок'],['Список','- Пункт'],['Цитата','> Цитата'],
+  const snippets=[['Заголовок 1','# Заголовок'],['Заголовок 2','## Заголовок'],['Заголовок 3','### Заголовок'],['Маркированный список','- Пункт'],['Нумерованный список','1. Пункт'],['Чек-лист','- [ ] Пункт'],['Цитата','> Цитата'],
     ['Таблица','| A | B |\n|---|---|\n| 1 | 2 |'],['Спойлер',':spoiler[Спойлер]'],
     ['Свёрнутая цитата',':::expandable\nЦитата\n:::'],['Разделитель','---']];
   function shortcuts(event) {
@@ -43,13 +43,12 @@ export default function PostRichEditor({markdown,onChange,upload}) {
     <MDXEditor ref={ref} markdown={markdown} onChange={onChange} plugins={plugins}
       onError={e=>console.warn('Markdown:',e.error)} />
     <div className="post-inserts">
+      <button type="button" aria-expanded={menu} onClick={()=>setMenu(!menu)}>＋ Блоки</button>
       {menu&&<div role="menu" className="insert-menu">{snippets.map(([label,content])=>
         <button type="button" role="menuitem" key={label} onMouseDown={e=>e.preventDefault()} onClick={()=>{
           ref.current?.insertMarkdown(content);setMenu(false);
         }}>{label}</button>)}
         <button type="button" onClick={()=>setMenu(false)}>Закрыть</button></div>}
-      <button type="button" onClick={()=>ref.current?.insertMarkdown(':spoiler[Спойлер]')}>+ Спойлер</button>
-      <button type="button" onClick={()=>ref.current?.insertMarkdown('\n\n:::expandable\nСвёрнутая цитата\n:::\n\n')}>+ Свёрнутая цитата</button>
     </div>
   </div>;
 }
