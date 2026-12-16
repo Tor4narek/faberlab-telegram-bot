@@ -8,6 +8,7 @@ import { adapters, platformOf, listDestinations } from '../lib/publish-adapters.
 import { createPost, updatePost, getPost, listPosts, syncSource, syncAllSources, storeMedia, hydrateCover } from '../lib/workspace-posts.mjs';
 import { previewPost, publishPost } from '../lib/publishing.mjs';
 import { requestPostCover, prepareWorkspaceCover } from '../lib/workspace-cover.mjs';
+import { processWorkspaceEvent } from '../lib/workspace-events.mjs';
 import { initializeDot, createTask, claimTask, submitTask, saveReview } from '../lib/dot.mjs';
 
 test('Markdown compiles to Telegram entities and rich blocks without executing HTML',()=>{
@@ -86,6 +87,10 @@ test('Workspace imports Dot once, keeps edits, validates revisions and publishes
     const row=await submitTask(db,id,'dot',claim.attempt,result);
     const post=await syncSource(db,'dot',id);
     assert.equal((await syncSource(db,'dot',id)).id,post.id);
+    await syncAllSources(db);
+    // A migrated Dot draft gets a cover request without a new Telegram notification.
+    const coverRequest=(await db.query("SELECT id FROM workspace_events WHERE type='cover.requested'")).rows;
+    assert.equal(coverRequest.length,1);
     const edited=await updatePost(db,post.id,post.revision,{...post.document,markdown:'Редакторский текст'});
     await saveReview(db,id,row.revision,{...result,title:'Новая версия'},row.settings);
     const synced=await syncSource(db,'dot',id);
@@ -93,11 +98,14 @@ test('Workspace imports Dot once, keeps edits, validates revisions and publishes
     assert.ok(synced.suggested.markdown.includes('Новая версия'));
     assert.equal(synced.id,edited.id);
     await requestPostCover(db,synced);await requestPostCover(db,synced);
-    assert.equal((await db.query("SELECT id FROM workspace_events WHERE type='cover.requested'")).rows.length,1);
+    assert.equal((await db.query("SELECT id FROM workspace_events WHERE type='cover.requested' AND payload->>'sourceRevision'=$1",[String(synced.source_revision)])).rows.length,1);
     await prepareWorkspaceCover(db,synced.id,synced.source_revision,{render:async()=>({png:img})});
     const covered=await getPost(db,synced.id);
     assert.equal(covered.document.markdown,'Редакторский текст');
     assert.equal(covered.document.cover.assetId,media.id);
+    const ready=(await db.query("SELECT id FROM workspace_events WHERE type='cover.ready'")).rows[0];
+    await processWorkspaceEvent(db,ready.id);
+    assert.equal((await db.query('SELECT post_id FROM workspace_notifications WHERE post_id=$1',[synced.id])).rows.length,0);
     await syncAllSources(db);
     assert.equal((await listPosts(db,{limit:2})).rows.length,2);
     assert.equal((await getPost(db,manual.id)).id,manual.id);
