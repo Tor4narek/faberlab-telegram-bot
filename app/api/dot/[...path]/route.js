@@ -3,6 +3,7 @@ import { DotError, sessionFor, readSession, initializeDot, saveTemplate, createT
 import { tg } from '../../../../lib/telegram.mjs';
 import { mailConfig, saveMail, mailTransport, saveThreads } from '../../../../lib/connections.mjs';
 import { legacyPost, legacyAction } from '../../../../lib/legacy-posts.mjs';
+import {uploadScreenshot,MAX_SCREENSHOT_BYTES} from '../../../../lib/task-screenshot.mjs';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -13,7 +14,8 @@ async function handle(req, context) {
     const [resource, id, action] = path;
     const role = readSession(req.headers.get('cookie')?.split('; ').find(x => x.startsWith('dot_session='))?.slice(12));
     if (req.method === 'POST' && req.headers.get('origin') && new URL(req.headers.get('origin')).host !== new URL(req.url).host) return response({ error: 'Forbidden' }, 403);
-    const body = req.method === 'POST' ? await req.json() : {};
+    const multipart=req.headers.get('content-type')?.startsWith('multipart/form-data');
+    const body = req.method === 'POST' && !multipart ? await req.json() : {};
     if (resource === 'login' && req.method === 'POST') {
       const token = sessionFor(body.password);
       return Response.json({ role: readSession(token) }, { headers: { 'Set-Cookie': 'dot_session=' + token + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800' + (new URL(req.url).protocol === 'https:' ? '; Secure' : ''), 'Cache-Control': 'no-store' } });
@@ -66,15 +68,27 @@ async function handle(req, context) {
       if (!id && req.method === 'POST' && role === 'editor') return response({ id: await createTask(db, body.template_id, body.inputs) });
       if (id && req.method === 'GET') {
         const row = await taskById(db, id);
+        if(action==='screenshot') {
+          const attachment=(await db.query('SELECT image FROM dot_screenshots WHERE task_id=$1 AND attempt=$2',[id,row.attempt])).rows[0];
+          if(!attachment) return response({error:'Скриншот не прикреплён'},404);
+          return new Response(attachment.image,{headers:{'Content-Type':'image/png','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+        }
         if (action === 'image') {
           const asset = (await db.query('SELECT image FROM dot_assets WHERE task_id=$1 AND revision=$2',[id,row.revision])).rows[0];
           if (!asset) return response({error:'Обложка не готова'},404);
           const image = asset.image;
           return new Response(image,{headers:{'Content-Type':image[0] === 255 ? 'image/jpeg' : 'image/png','Cache-Control':'no-store'}});
         }
-        return response({ row, example: resultExample(row.snapshot) });
+        const screenshot=(await db.query('SELECT filename FROM dot_screenshots WHERE task_id=$1 AND attempt=$2',[id,row.attempt])).rows[0];
+        return response({ row, screenshot:screenshot??null,example: resultExample(row.snapshot) });
       }
       if (id && req.method === 'POST') {
+        if(role==='dot'&&action==='screenshot') {
+          if(!multipart) throw new DotError('Загрузите файл через форму');
+          const form=await req.formData(),file=form.get('file'),attempt=form.get('attempt');
+          if(!file||typeof file==='string'||file.size>MAX_SCREENSHOT_BYTES) throw new DotError('Нужен PNG или JPG до 3 МБ',413);
+          return response(await uploadScreenshot(db,id,'dot',attempt,Buffer.from(await file.arrayBuffer()),file.name));
+        }
         if (role === 'dot' && action === 'claim') return response({ row: await claimTask(db, id, 'dot') });
         if (role === 'dot' && ['heartbeat','release','block'].includes(action)) return response({ row: await workAction(db, id, 'dot', body.attempt, action, body.question) });
         if (role === 'dot' && action === 'result') {

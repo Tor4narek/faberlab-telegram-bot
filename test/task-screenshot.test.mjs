@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {PGlite} from '@electric-sql/pglite';
+import sharp from 'sharp';
+import {initializeDot,createTask,claimTask,workAction,submitTask,prepareCover} from '../lib/dot.mjs';
+import {uploadScreenshot,MAX_SCREENSHOT_BYTES} from '../lib/task-screenshot.mjs';
+import {renderCover} from '../lib/cover.mjs';
+test('Dot attaches a browser screenshot only during a live claim and the server composes its cover',async()=>{
+ const engine=new PGlite();
+ const query=async(sql,args)=>{const r=await engine.query(sql,args);return {...r,rowCount:r.rows.length||r.affectedRows||0};};
+ const db={query,connect:async()=>({query,release(){}})};
+ try{
+  await engine.exec(await readFile(new URL('../db/dot.sql',import.meta.url),'utf8'));
+  await initializeDot(db);
+  const id=await createTask(db,'00000000-0000-4000-8000-000000000001',{});
+  const claim=await claimTask(db,id,'dot');
+  const source=await sharp({create:{width:1440,height:980,channels:3,background:{r:20,g:190,b:240}}}).jpeg().toBuffer();
+  await assert.rejects(uploadScreenshot(db,id,'someone',claim.attempt,source));
+  await assert.rejects(uploadScreenshot(db,id,'dot',claim.attempt,Buffer.from('bad file')));
+  await assert.rejects(uploadScreenshot(db,id,'dot',claim.attempt,Buffer.alloc(MAX_SCREENSHOT_BYTES+1)));
+  await uploadScreenshot(db,id,'dot',claim.attempt,source,'tool.jpg');
+  const attachment=(await db.query('SELECT * FROM dot_screenshots WHERE task_id=$1',[id])).rows[0];
+  assert.equal(attachment.filename,'tool.jpg');
+  assert.equal((await sharp(attachment.image).metadata()).format,'png');
+  const composed=await renderCover({title:'Инструмент',toolName:'Example',toolUrl:'http://127.0.0.1',screenshot:attachment.image,screenshotEnabled:true});
+  assert.equal(composed.fallback,false);assert.equal(composed.screenshotError,null);
+  const metadata=await sharp(composed.png).metadata();
+  assert.equal(metadata.width,1200);assert.equal(metadata.height,1000);
+  const pixel=await sharp(composed.png).extract({left:600,top:600,width:1,height:1}).removeAlpha().raw().toBuffer();
+  assert.ok(Math.abs(pixel[1]-190)<10&&Math.abs(pixel[2]-240)<10,'cover contains the supplied screenshot');
+  await workAction(db,id,'dot',claim.attempt,'release');
+  const next=await claimTask(db,id,'dot');
+  assert.notEqual(next.attempt,claim.attempt);
+  await assert.rejects(uploadScreenshot(db,id,'dot',claim.attempt,source));
+  assert.equal((await db.query('SELECT image FROM dot_screenshots WHERE task_id=$1 AND attempt=$2',[id,next.attempt])).rows.length,0);
+  await uploadScreenshot(db,id,'dot',next.attempt,source,'new.jpg');
+  const result={tool_name:'Example',title:'Пример',paragraphs:['Один','Два'],source_url:'https://example.com',action_url:'https://example.com',action_label:'Демо',tool_url:'https://example.com',cover_title:'Пример',checked_at:'2026-12-16'};
+  const review=await submitTask(db,id,'dot',next.attempt,result);
+  await assert.rejects(uploadScreenshot(db,id,'dot',next.attempt,source));
+  await prepareCover(db,id,review.revision);
+  assert.equal((await db.query('SELECT revision FROM dot_assets WHERE task_id=$1',[id])).rows[0].revision,review.revision);
+ }finally{await engine.close();}
+});

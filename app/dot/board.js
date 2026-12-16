@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import TemplateEditor from './template-editor';
 import TaskInputs from './task-inputs';
 import WorkspaceSettings from './workspace-settings';
+import TaskScreenshot from './task-screenshot';
 import ResultEditor from './result-editor';
 import { resultExample } from '../../lib/dot-example';
 import './board.css';
@@ -49,6 +50,7 @@ export default function Board() {
         <section className="columns">{Object.entries(names).map(([status,label]) => <article key={status}><h3><i className={'status-dot '+status}/>{label} <small>{rows.filter(r=>r.status===status).length}</small></h3>{rows.filter(r => r.status === status && (filter==='all'||r.status===filter) && JSON.stringify([r.inputs,r.result,r.snapshot.name]).toLowerCase().includes(search.toLowerCase())).map(r => <button className="card" key={r.id} onClick={() => open(r)}>{r.snapshot.name}<small>{Object.values(r.inputs).join(' · ')}</small></button>)}</article>)}</section></>}
       {mode === 'detail' && selected && <section><h2>{selected.snapshot.name}</h2><p>{selected.snapshot.process==='post'?(selected.status==='done'&&!!(selected.external_id||selected.publication_message_id)?'Опубликовано':'Черновик'):names[selected.status]}</p><pre>{JSON.stringify(selected.inputs,null,2)}</pre><h3>Инструкция</h3><p>{selected.snapshot.instruction}</p>{selected.question && <p>Комментарий · {selected.question}</p>}
         {role === 'dot' && selected.status === 'new' && button('Взять', () => act('claim'))}
+        {selected.source!=='drafts'&&selected.snapshot.process==='post'&&['working','review','done'].includes(selected.status)&&<TaskScreenshot task={selected} editable={role==='dot'&&selected.status==='working'} run={run}/>}
         {role === 'dot' && selected.status === 'working' && <><h3>Ответ по шаблону</h3>{button('Заполнить структуру', async () => setInput(JSON.stringify(resultExample(selected.snapshot),null,2)))}<textarea value={input} onChange={e => setInput(e.target.value)} /><p>{button('Сдать JSON', () => act('result',{result:JSON.parse(input)}))}{button('Продлить', () => act('heartbeat'))}{button('Вернуть', () => act('release'))}</p><input placeholder="Что нужно уточнить" value={question} onChange={e => setQuestion(e.target.value)} />{button('Нужны данные', () => act('block',{question}))}</>}
         {role === 'editor' && selected.status === 'blocked' && <><input value={question} onChange={e => setQuestion(e.target.value)} placeholder="Ответ Dot" />{button('Вернуть в очередь', () => act('answer',{comment:question}))}</>}
         {(selected.result||selected.history?.some(h=>h.result)) && <><h3>Результат</h3><ResultEditor value={JSON.parse(input)} onChange={v=>setInput(JSON.stringify(v))} readOnly={role!=='editor'||selected.status!=='review'}/>{role === 'editor' && selected.status === 'review' && button('Сохранить ответ', () => act('review',{result:JSON.parse(input),settings:selected.settings}))}</>}

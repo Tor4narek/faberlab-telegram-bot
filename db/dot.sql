@@ -30,3 +30,8 @@ CREATE TABLE IF NOT EXISTS dot_publications (
  created_at timestamptz NOT NULL DEFAULT now(),
  PRIMARY KEY(task_id,platform)
 );
+CREATE TABLE IF NOT EXISTS dot_screenshots (
+ task_id uuid PRIMARY KEY REFERENCES dot_tasks(id), attempt uuid NOT NULL,
+ image bytea NOT NULL, filename text NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now()
+);
