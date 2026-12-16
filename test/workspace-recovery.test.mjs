@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { emptyDocument, compileDocument } from '../lib/post-document.mjs';
 import { createPost, updatePost, syncSource } from '../lib/workspace-posts.mjs';
 import { previewPost, publishPost, approvePost, deliverApproved, resolvePostDelivery, recoverStaleDeliveries, testPost, savePublicationSettings } from '../lib/publishing.mjs';
-import { requestPostReview, processWorkspaceEvent, pendingWorkspaceEvents } from '../lib/workspace-events.mjs';
+import { requestPostReview, processWorkspaceEvent, pendingWorkspaceEvents, pendingWorkspaceJobs, automationHandlers } from '../lib/workspace-events.mjs';
 
 test('Uncertain sends require reconciliation, and review notifications update once',async()=>{
   const engine=new PGlite();
@@ -89,6 +90,16 @@ test('Uncertain sends require reconciliation, and review notifications update on
     const la=await approvePost(db,lost.id,1,lv.target,lv.planHash);
     await db.query("UPDATE workspace_deliveries SET started_at=now()-interval '6 minutes',updated_at=now()-interval '6 minutes' WHERE id=$1",[la.id]);
     await recoverStaleDeliveries(db);
+    let runs=0;
+    automationHandlers.example={types:['example.ready'],run:async()=>{runs++;}};
+    try{
+      const eventId=randomUUID();
+      await db.query("INSERT INTO workspace_events(id,type,payload) VALUES ($1,'example.ready','{}')",[eventId]);
+      assert.ok((await pendingWorkspaceJobs(db)).some(j=>j.id===eventId&&j.handler==='example'));
+      await processWorkspaceEvent(db,eventId,'example');
+      await processWorkspaceEvent(db,eventId,'example');
+      assert.equal(runs,1);
+    }finally{delete automationHandlers.example;}
     assert.equal((await db.query('SELECT status FROM workspace_deliveries WHERE id=$1',[la.id])).rows[0].status,'unknown');
     await recoverStaleDeliveries(db);
   }finally{globalThis.fetch=original;await engine.close();}
