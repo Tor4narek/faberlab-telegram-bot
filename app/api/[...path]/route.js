@@ -2,6 +2,7 @@ import { start } from 'workflow/api';
 import { getPool } from '../../../lib/db.mjs';
 import { makeHandler } from '../../../lib/http.mjs';
 import { renderJobWorkflow } from '../../../workflows/render.mjs';
+import { syncLegacyIfReady } from '../../../lib/workspace-posts.mjs';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -19,7 +20,8 @@ async function handle(request) {
   const req = { method: request.method, url: request.url, headers: Object.fromEntries(request.headers), body };
   let status = 200, headers = {}, output = '';
   const res = { writeHead(code, fields) { status = code; headers = fields; }, end(chunk) { output = chunk ?? ''; } };
-  const handler = makeHandler({ db, onDraftCreated: (id) => kickJobs(db, id), onDraftChecked: (id) => kickJobs(db, id) });
+  const checkDraft=async id=>{await syncLegacyIfReady(db,id);await kickJobs(db,id);};
+  const handler = makeHandler({ db, onDraftCreated:checkDraft, onDraftChecked:checkDraft });
   await handler(req, res);
   if (status < 400 && url.pathname === '/api/telegram/webhook') {
     try {
