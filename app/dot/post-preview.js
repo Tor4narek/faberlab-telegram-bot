@@ -48,7 +48,9 @@ export default function PostPreview({document:doc,target,channelLabel}) {
   },[]);
   useEffect(()=>{
     if(!scene.current||!device.current)return;
-    const observer=new ResizeObserver(()=>setDimensions({available:scene.current.clientWidth-36,height:device.current.offsetHeight}));
+    const observer=new ResizeObserver(()=>{
+      if(scene.current&&device.current)setDimensions({available:scene.current.clientWidth-36,height:device.current.offsetHeight});
+    });
     observer.observe(scene.current);observer.observe(device.current);
     return ()=>observer.disconnect();
   },[plain]);
