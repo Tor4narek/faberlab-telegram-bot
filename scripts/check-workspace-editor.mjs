@@ -136,6 +136,8 @@ try{
   await page.getByRole('button',{name:'Отменить',exact:true}).click();
   assert.deepEqual(await firstBlocks.evaluateAll(els=>els.map(el=>el.dataset.blockId)),beforeDrag);
   await firstBlocks.first().getByRole('button',{name:'Перетащить блок'}).click();
+  const firstRect=await firstBlocks.first().boundingBox(), gripRect=await firstBlocks.first().getByRole('button',{name:'Перетащить блок'}).boundingBox();
+  assert.ok(firstRect.x-gripRect.x-gripRect.width>=5,'Зазор между ручкой и блоком');
   assert.equal(await firstBlocks.first().evaluate(el=>el.classList.contains('block-node-selected')),true,'Ручка выбирает блок');
   assert.equal(await page.locator('.block-handle details').count(),0,'Меню с тремя точками удалено');
   await page.keyboard.press('Delete');
@@ -145,10 +147,27 @@ try{
   await page.getByRole('button',{name:'＋ Добавить блок',exact:true}).click();
   await page.getByRole('dialog',{name:'Добавить блок'}).getByRole('button',{name:/Обычный текст$/}).click();
   const emptyBlock=firstBlocks.last(),emptyText=emptyBlock.getByRole('textbox',{name:'Текст',exact:true});
-  await emptyText.fill('Временный текст');await emptyText.fill('   ');
+  await emptyText.fill('Временный текст');await emptyText.fill('');
   assert.equal(await firstBlocks.count(),beforeDrag.length+1,'Блок остаётся во время ввода');
   await firstBlocks.first().getByRole('textbox',{name:'Текст',exact:true}).click();
-  assert.deepEqual(await firstBlocks.evaluateAll(els=>els.map(el=>el.dataset.blockId)),beforeDrag,'Пустой блок удалён после выхода');
+  assert.equal(await firstBlocks.count(),beforeDrag.length+1,'Пустой блок остаётся после выхода');
+  await emptyText.press('Home');await emptyText.press('Backspace');
+  assert.deepEqual(await firstBlocks.evaluateAll(els=>els.map(el=>el.dataset.blockId)),beforeDrag,'Backspace объединяет соседние блоки');
+  for(const [label,dialog,selector] of [
+    ['Формула','Формула','.block-type-mathematical_expression'],
+    ['Карта','Карта','.block-type-map'],
+    ['Кнопки в посте','Кнопки в посте','.block-type-buttons']
+  ]){
+    await page.getByRole('button',{name:/Блоки/}).click();
+    await page.getByRole('dialog',{name:'Добавить блок'}).getByRole('button',{name:new RegExp(label+'$')}).click();
+    await page.getByRole('dialog',{name:dialog,exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog',{name:dialog,exact:true}).waitFor({state:'hidden'});
+    const block=page.locator(selector).last();await block.waitFor();
+    await block.getByRole('button',{name:'Перетащить блок'}).click();
+    await page.keyboard.press('Delete');
+    await block.waitFor({state:'detached'});
+  }
   await page.getByRole('button',{name:/Блоки/}).click();
   const picker=page.getByRole('dialog',{name:'Добавить блок'});
   const command=label=>picker.getByRole('button',{name:new RegExp(label+'$')});

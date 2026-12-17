@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { catalog, createBlock, blockId, cloneBlock, importMarkdown, plainInline, blockLink, richButtonLink, numberFootnotes } from '../../lib/post-blocks.mjs';
-import InlineEditor, { inlineCommand, replaceInlineToken } from './block-inline';
+import InlineEditor, { inlineCommand, replaceInlineToken, atInlineBoundary, inlineLength, placeInlineCaret } from './block-inline';
 import EmojiLibrary from './emoji-library';
 import MediaToEmoji from './media-to-emoji';
 import EditorPopover from './editor-popover';
@@ -126,7 +126,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
   const controllers=useRef(new Map());
   const mounted=useRef(false);
   const root=useRef(null),search=useRef(null),markdownInput=useRef(null),current=useRef(doc),history=useRef({undo:[],redo:[],last:0,group:''});
-  const focusAfter=useRef(null),handleFocusAfter=useRef(null),fileInput=useRef(null),uploadKind=useRef('media'),activeInput=useRef(null);
+  const focusAfter=useRef(null),caretAfter=useRef(null),handleFocusAfter=useRef(null),fileInput=useRef(null),uploadKind=useRef('media'),activeInput=useRef(null);
   const completedFocus=useRef(null);
   const insideGroup=menu?.position==='inside'&&mediaGroups.includes(locations(doc.blocks).find(x=>x.b.id===menu.id)?.b.type);
   const matches=catalog.filter(x=>(!insideGroup||['photo','video'].includes(x.key))&&x.label.toLowerCase().includes(query.toLowerCase()));
@@ -158,7 +158,11 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     }
     if(!focusAfter.current)return;
     const el=root.current?.querySelector('[data-block-id="'+focusAfter.current+'"] [data-inline-editor], [data-list-item-id="'+focusAfter.current+'"] [data-inline-editor]');
-    if(el){el.focus();const range=document.createRange();range.selectNodeContents(el);range.collapse(false);const s=window.getSelection();s.removeAllRanges();s.addRange(range);}
+    if(el){
+      if(caretAfter.current?.id===focusAfter.current)placeInlineCaret(el,caretAfter.current.offset);
+      else {el.focus();const range=document.createRange();range.selectNodeContents(el);range.collapse(false);const s=window.getSelection();s.removeAllRanges();s.addRange(range);}
+    }
+    caretAfter.current=null;
     focusAfter.current=null;
   },[doc]);
   useEffect(()=>{
@@ -248,14 +252,16 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     const selected=all.find(x=>x.b.id===where?.id);
     const parentGroup=all.find(x=>x.b.id===selected?.parent&&mediaGroups.includes(x.b.type));
     const found=parentGroup||selected;
-    // Choosing a text style in an empty paragraph converts that paragraph.
-    if(found&&found.b.type==='paragraph'&&!plainInline(found.b.text)&&['heading','paragraph','pre','list','blockquote','expandable_blockquote','pullquote'].includes(b.type)){
+    // Insert into the empty paragraph at the caret.
+    if(found&&where.position==='after'&&found.b.type==='paragraph'&&!plainInline(found.b.text)&&
+      (where.slash||['heading','paragraph','pre','list','blockquote','expandable_blockquote','pullquote'].includes(b.type))){
       b.id=found.b.id;Object.assign(found.b,b);
       for(const k of Object.keys(found.b))if(!(k in b))delete found.b[k];
     }else if(found&&where.position==='inside'&&found.b.children)found.b.children.push(b);
     else if(found)found.siblings.splice(found.index+(where.position==='before'?0:1),0,b);
     else next.blocks.push(b);
-    focusAfter.current=b.id;setActive(b.id);setMenu(null);commit(next);
+    focusAfter.current=['map','buttons','mathematical_expression'].includes(b.type)?null:b.id;
+    setActive(b.id);setMenu(null);commit(next);
   }
   function operate(id,action) {
     if(!canEdit)return;
@@ -285,25 +291,6 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     if(!canEdit)return;
     const anchor=e.currentTarget;
     anchor.focus({preventScroll:true});selectBlock(id);setBlockMenu({id,anchor});
-  }
-  function removeEmptyTextBlock(id) {
-    if(!canEdit)return;
-    const block=locations(current.current.blocks).find(x=>x.b.id===id)?.b;
-    if(!block||!['paragraph','heading','footer','pullquote','pre'].includes(block.type))return;
-    if(plainInline(block.text).trim()||plainInline(block.credit).trim())return;
-    const next=copy(current.current),found=locations(next.blocks).find(x=>x.b.id===id);
-    // A container needs an editable paragraph even when its body is empty.
-    if(found.parent&&found.siblings.length===1)return;
-    // Keep an editable paragraph when the document would otherwise be empty.
-    if(found.siblings===next.blocks&&next.blocks.length===1){
-      if(found.b.type!=='paragraph'){
-        next.blocks[0]={id:found.b.id,type:'paragraph',text:''};commit(next);
-      }
-      return;
-    }
-    found.siblings.splice(found.index,1);
-    setActive(old=>old===id?(found.siblings[Math.min(found.index,found.siblings.length-1)]?.id||found.parent||null):old);
-    commit(next);
   }
   function moveInto(id,groupId){
     const next=copy(current.current),all=locations(next.blocks),from=all.find(x=>x.b.id===id),to=all.find(x=>x.b.id===groupId);
@@ -472,6 +459,31 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     }else return false;
     focusAfter.current=itemId;commit(next);return true;
   }
+  function joinAtBoundary(e,id) {
+    const side=e.key==='Backspace'?'start':'end';
+    if(!atInlineBoundary(e.currentTarget,side))return;
+    const found=locations(current.current.blocks).find(x=>x.b.id===id);
+    if(!found||!['paragraph','heading'].includes(found.b.type))return;
+    const adjacent=found.siblings[found.index+(side==='start'?-1:1)];
+    if(!adjacent)return;
+    if(!['paragraph','heading'].includes(adjacent.type)){
+      e.preventDefault();
+      if(side==='start'&&found.b.type==='paragraph'&&!plainInline(found.b.text)){operate(id,'delete');return;}
+      root.current?.querySelector('[data-block-id="'+CSS.escape(adjacent.id)+'"] > .block-handle > .block-drag-handle')?.focus();
+      return;
+    }
+    e.preventDefault();
+    const target=side==='start'?adjacent:found.b;
+    const targetElement=root.current?.querySelector('[data-block-id="'+CSS.escape(target.id)+'"] > [data-inline-editor]');
+    const offset=inlineLength(targetElement);
+    const next=copy(current.current),list=locations(next.blocks).find(x=>x.b.id===id).siblings;
+    const index=list.findIndex(b=>b.id===id),left=side==='start'?index-1:index;
+    const first=list[left],second=list[left+1];
+    first.text=[...[first.text].flat(),...[second.text].flat()].filter(v=>v!=='');
+    if(!first.text.length)first.text='';
+    list.splice(left+1,1);
+    focusAfter.current=first.id;caretAfter.current={id:first.id,offset};setActive(first.id);commit(next);
+  }
   function inlineKey(e,id,field='text') {
     if(e.key==='/'&&!e.ctrlKey&&!e.metaKey){
       const s=window.getSelection();if(s?.isCollapsed&&s.anchorOffset===0&&!(s.anchorNode?.textContent||'').trim()){
@@ -482,10 +494,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
       const b=locations(current.current.blocks).find(x=>x.b.id===id)?.b;
       if(b&&['paragraph','heading','footer','pullquote'].includes(b.type)){e.preventDefault();addParagraphAfter(id);}
     }
-    if(e.key==='Backspace'&&field==='text'){
-      const b=locations(current.current.blocks).find(x=>x.b.id===id)?.b;
-      if(b?.type==='paragraph'&&!plainInline(b.text)&&current.current.blocks.length>1){e.preventDefault();operate(id,'delete');}
-    }
+    if(['Backspace','Delete'].includes(e.key)&&field==='text'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey)joinAtBoundary(e,id);
   }
   async function addFiles(files,where=activeInput.current||{id:active,position:'after'},kind=uploadKind.current) {
     if(!files?.length)return;
@@ -678,7 +687,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     </>;
     if(b.type==='divider')return <hr/>;
     if(b.type==='pre')return <CodeBlock block={b} change={changeBlock}/>;
-    if(b.type==='mathematical_expression')return <MathBlock block={b} change={changeBlock} remove={()=>operate(b.id,'delete')}/>;
+    if(b.type==='mathematical_expression')return <MathBlock block={b} change={changeBlock}/>;
     if(['blockquote','expandable_blockquote','details'].includes(b.type))return <div className={'block-container '+b.type}>
       {b.type==='details'&&<div className="block-details-head">
         <button type="button" className={'block-details-toggle'+(collapsed[b.id]?' is-collapsed':'')} aria-expanded={!collapsed[b.id]}
@@ -709,9 +718,9 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
       <button type="button" onClick={()=>updateList(b,a=>a.push({id:blockId(),text:'',checked:false,children:[]}))}>＋ Пункт</button>
     </div>;
     if(b.type==='table')return <TableBlock block={b} change={changeBlock} editToken={editToken} caption={editable(b,'caption','Подпись таблицы','block-credit')}/>;
-    if(b.type==='map')return <MapBlock block={b} change={changeBlock} remove={()=>operate(b.id,'delete')} caption={editable(b,'caption','Подпись карты','block-credit')}/>;
+    if(b.type==='map')return <MapBlock block={b} change={changeBlock} caption={editable(b,'caption','Подпись карты','block-credit')}/>;
     if(b.type==='anchor')return <Field label="Якорь раздела" value={b.label||b.name} onChange={v=>changeBlock(b.id,{label:v},b.id+':label')}/>;
-    if(b.type==='buttons')return <ButtonsBlock block={b} change={changeBlock} remove={()=>operate(b.id,'delete')}/>;
+    if(b.type==='buttons')return <ButtonsBlock block={b} change={changeBlock}/>;
     if(['photo','video','animation','audio','document'].includes(b.type))return <MediaBlock block={b} change={changeBlock}
       replace={()=>chooseFile(b.type==='animation'?'media':b.type,{id:b.id,position:'replace'})}
       removeBackground={()=>startBackground(b)} toggleAnimation={toggleAnimation}
@@ -732,12 +741,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
       dropTarget?.id===b.id&&(dropTarget.after?'drop-after':'drop-before'),issues.length&&'has-publication-issue'].filter(Boolean).join(' ');
     return <div key={b.id} data-block-id={b.id} className={classes} tabIndex={issues.length?-1:undefined}
       aria-describedby={issues.length?issueId:undefined}
-      onFocus={e=>{e.stopPropagation();setActive(b.id);if(!e.target.closest('.block-drag-handle'))setBlockSelection(null);}}
-      onBlur={e=>{
-        if(e.target.closest('[data-block-id]')!==e.currentTarget||e.currentTarget.contains(e.relatedTarget))return;
-        if(menu?.id===b.id||blockMenu?.id===b.id||tokenDialog)return;
-        removeEmptyTextBlock(b.id);
-      }}>
+      onFocus={e=>{e.stopPropagation();setActive(b.id);if(!e.target.closest('.block-drag-handle'))setBlockSelection(null);}}>
       <div className="block-handle">
         <button type="button" className="block-drag-handle" disabled={!canEdit} title="Выбрать блок, перетащить или открыть меню правой кнопкой" aria-label="Перетащить блок"
           aria-pressed={blockSelection===b.id} onFocus={()=>selectBlock(b.id)}

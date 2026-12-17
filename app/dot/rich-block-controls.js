@@ -41,11 +41,11 @@ export function MathPreview({expression}) {
   return html ? <span className="block-math" dangerouslySetInnerHTML={{__html:html}}/> : <span className="math-error" role="alert">Проверьте синтаксис LaTeX</span>;
 }
 
-export function MathBlock({block:b, change, remove}) {
-  const [anchor,setAnchor] = useState(b.configured === false ? true : null);
+export function MathBlock({block:b, change}) {
+  const [anchor,setAnchor] = useState(b.configured === false && !b.dismissed ? true : null);
   const [value,setValue] = useState(b.expression || '');
   const trigger = useRef(null);
-  function close() { setAnchor(null); if (b.configured === false) remove(); }
+  function close() { setAnchor(null); if (b.configured === false && !b.dismissed) change(b.id,{dismissed:true}); }
   function save() {
     if (!value.trim()) return;
     try { katex.renderToString(value,{throwOnError:true,trust:false,maxExpand:1000}); } catch { return; }
@@ -142,13 +142,13 @@ function parseLocation(text) {
 const validPoint=p=>p&&Number.isFinite(p.latitude)&&Math.abs(p.latitude)<=MAX_LATITUDE&&Number.isFinite(p.longitude)&&Math.abs(p.longitude)<=180&&
   (p.zoom===undefined||(Number.isInteger(p.zoom)&&p.zoom>=0&&p.zoom<=24));
 
-export function MapBlock({block:b,change,remove,caption}) {
-  const [editing,setEditing]=useState(b.configured===false), [value,setValue]=useState(b), [query,setQuery]=useState('');
+export function MapBlock({block:b,change,caption}) {
+  const [editing,setEditing]=useState(b.configured===false&&!b.dismissed), [value,setValue]=useState(b), [query,setQuery]=useState('');
   const [results,setResults]=useState([]),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);
   const searchController=useRef(null);
   useEffect(()=>()=>searchController.current?.abort(),[]);
   function open(){setValue(b);setQuery('');setResults([]);setStatus('');setEditing(true);}
-  function close(){searchController.current?.abort();setEditing(false);if(b.configured===false)remove();}
+  function close(){searchController.current?.abort();setEditing(false);if(b.configured===false&&!b.dismissed)change(b.id,{dismissed:true});}
   function patch(v){setValue(old=>({...old,...v}));}
   async function search(){
     if(!query.trim()||busy)return;
@@ -166,7 +166,7 @@ export function MapBlock({block:b,change,remove,caption}) {
   const shapes=[['Широкая',640,360],['Квадрат',500,500],['Высокая',360,640]];
   return <div className="block-map">
     <button type="button" className="map-preview-trigger" aria-label="Изменить карту" onClick={open}>
-      <MapViewport value={b}/><span className="map-edit">✎ Изменить</span>
+      {b.configured===false?<span>⌖ Настроить карту</span>:<><MapViewport value={b}/><span className="map-edit">✎ Изменить</span></>}
     </button>
     {editing&&<Dialog title="Карта" onClose={close} className="map-dialog">
       <form className="map-search" onSubmit={e=>{e.preventDefault();search();}}>
@@ -194,13 +194,13 @@ export function MapBlock({block:b,change,remove,caption}) {
   </div>;
 }
 
-export function ButtonsBlock({block:b,change,remove}) {
-  const [editing,setEditing]=useState(b.configured===false),[draft,setDraft]=useState(null),[index,setIndex]=useState(0),[emoji,setEmoji]=useState(false);
+export function ButtonsBlock({block:b,change}) {
+  const [editing,setEditing]=useState(b.configured===false&&!b.dismissed),[draft,setDraft]=useState(null),[index,setIndex]=useState(0),[emoji,setEmoji]=useState(false);
   const fresh=()=>({text:'',url:'',style:'',action:'url'});
   const initial=()=>({buttons:b.configured===false?[fresh()]:structuredClone(b.buttons),align:b.align||'fill'});
   const value=draft||initial(), button=value.buttons[index]||fresh();
   function open(i){setDraft(initial());setIndex(i);setEmoji(false);setEditing(true);}
-  function close(){setEditing(false);setDraft(null);setEmoji(false);if(b.configured===false)remove();}
+  function close(){setEditing(false);setDraft(null);setEmoji(false);if(b.configured===false&&!b.dismissed)change(b.id,{dismissed:true});}
   function patchButton(patch){setDraft(old=>{const d=old||initial();return {...d,buttons:d.buttons.map((x,i)=>i===index?{...x,...patch}:x)};});}
   function patch(patch){setDraft(old=>({...old||initial(),...patch}));}
   function add(){const d=value;if(d.buttons.length>=8)return;setDraft({...d,buttons:[...d.buttons,fresh()]});setIndex(d.buttons.length);setEmoji(false);}

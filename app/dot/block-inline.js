@@ -58,6 +58,49 @@ function splitAtSelection(el){
   after.selectNodeContents(el);after.setStart(selected.endContainer,selected.endOffset);
   return [readRoot(before.cloneContents()),readRoot(after.cloneContents())];
 }
+// Treat inline tokens and line breaks as content when navigating between blocks.
+function inlineUnits(node) {
+  if(node.nodeType===3)return node.textContent.length;
+  if(node.nodeType!==1&&node.nodeType!==11)return 0;
+  if(node.nodeName==='BR')return 1;
+  if(node.dataset?.faberInline)return node.textContent.length||1;
+  return [...node.childNodes].reduce((n,child)=>n+inlineUnits(child),0);
+}
+export function inlineLength(el){
+  if(!el||(!el.textContent&&el.querySelectorAll('br').length===1&&!el.querySelector('[data-faber-inline]')))return 0;
+  return inlineUnits(el);
+}
+export function atInlineBoundary(el,side) {
+  const selection=window.getSelection();
+  if(!el||!selection?.isCollapsed||!selection.rangeCount||!el.contains(selection.anchorNode))return false;
+  const selected=selection.getRangeAt(0),part=document.createRange();
+  part.selectNodeContents(el);
+  if(side==='start')part.setEnd(selected.startContainer,selected.startOffset);
+  else part.setStart(selected.endContainer,selected.endOffset);
+  const fragment=part.cloneContents();
+  if(!el.textContent&&el.querySelectorAll('br').length===1&&!el.querySelector('[data-faber-inline]'))return true;
+  return inlineUnits(fragment)===0;
+}
+export function placeInlineCaret(el,offset) {
+  const range=document.createRange();
+  function place(node) {
+    if(node.nodeType===3){
+      if(offset<=node.textContent.length){range.setStart(node,offset);return true;}
+      offset-=node.textContent.length;return false;
+    }
+    if(node.nodeType!==1)return false;
+    if(node.nodeName==='BR'||node.dataset?.faberInline){
+      const length=inlineUnits(node);
+      if(offset<=length){if(offset===0)range.setStartBefore(node);else range.setStartAfter(node);return true;}
+      offset-=length;return false;
+    }
+    return [...node.childNodes].some(place);
+  }
+  if(![...el.childNodes].some(place)){range.selectNodeContents(el);range.collapse(false);}
+  else range.collapse(true);
+  el.focus({preventScroll:true});
+  const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
+}
 export function inlineCommand(command,value) {
   const selection=window.getSelection();
   if(!selection?.anchorNode)return;
