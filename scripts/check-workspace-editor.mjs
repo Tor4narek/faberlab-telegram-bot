@@ -126,10 +126,13 @@ try{
   const firstBlocks=page.locator('.block-page > .editor-block');
   const beforeDrag=await firstBlocks.evaluateAll(els=>els.map(el=>el.dataset.blockId));
   const handle=firstBlocks.nth(0).getByRole('button',{name:'Перетащить блок'});
-  await firstBlocks.nth(0).hover();const grip=await handle.boundingBox(),destination=await firstBlocks.nth(1).boundingBox();
+  const grip=await handle.boundingBox(),destination=await firstBlocks.nth(1).boundingBox();
   assert.ok(grip&&destination);
-  await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await page.mouse.down();
-  await page.mouse.move(destination.x+20,destination.y+destination.height*.8,{steps:12});
+  const gutterX=grip.x+grip.width/2;
+  await page.mouse.move(gutterX,grip.y+grip.height/2);
+  assert.equal(await handle.evaluate(el=>getComputedStyle(el.parentElement).opacity),'1','Ручка видна при наведении слева');
+  await page.mouse.down();
+  await page.mouse.move(gutterX,destination.y+destination.height*.8,{steps:12});
   await page.mouse.up();
   const afterDrag=await firstBlocks.evaluateAll(els=>els.map(el=>el.dataset.blockId));
   assert.equal(afterDrag[1],beforeDrag[0],'Перетаскивание блока мышью');

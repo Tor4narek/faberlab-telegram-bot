@@ -23,11 +23,11 @@ export default function EmojiLibrary({onPick,onArt}) {
       {packs.filter(p=>!p.hidden).map(p=><option key={p.name} value={p.name}>{p.title}</option>)}</select></label>
     {pack&&!pack.hidden&&<><div className="emoji-keys">{items.map(x=><button type="button" key={x.id} title={x.text} onClick={()=>onPick({text:x.text,customId:x.id})}>
       {x.preview?<img src={'/api/workspace/v1/emoji/preview/'+x.id} alt={x.text}/>:x.text}</button>)}</div>
-      <div className="block-actions"><label>Столбцы <input type="number" min="1" max="20" value={columns} onChange={e=>setColumns(Number(e.target.value))}/></label>
+      {onArt&&<div className="block-actions"><label>Столбцы <input type="number" min="1" max="20" value={columns} onChange={e=>setColumns(Number(e.target.value))}/></label>
         <label>Строки <input type="number" min="1" max="20" value={rows} onChange={e=>setRows(Number(e.target.value))}/></label>
         <button type="button" disabled={!Number.isInteger(columns)||!Number.isInteger(rows)||columns<1||rows<1||columns>20||rows>20||columns*rows>items.length}
           onClick={insertArt}>
-          Вставить сетку</button></div></>}
+          Вставить сетку</button></div>}</>}
     {canManage&&<button type="button" onClick={()=>setManage(!manage)}>Управление паками</button>}
     {canManage&&manage&&<div><form onSubmit={e=>{e.preventDefault();action('/import',{name});}}>
       <input placeholder="https://t.me/addemoji/…" value={name} onChange={e=>setName(e.target.value)}/><button>Импортировать</button></form>

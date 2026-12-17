@@ -7,13 +7,13 @@ import { mapPoint, mapCoordinates, mapTiles, MAX_LATITUDE } from '../../lib/map-
 import EditorPopover from './editor-popover';
 import EmojiLibrary from './emoji-library';
 
-function Dialog({title, onClose, children, className = ''}) {
+export function Dialog({title, onClose, children, className = ''}) {
   const ref = useRef(null), close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
     const previous = document.activeElement;
     const panel = ref.current;
-    (panel.querySelector('[data-autofocus]')||panel.querySelector('input, textarea, button'))?.focus();
+    (panel.querySelector('[data-autofocus]')||panel.querySelector('input, textarea, select')||panel.querySelector('button'))?.focus();
     function key(e) {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close.current(); }
       if (e.key !== 'Tab') return;
@@ -72,12 +72,12 @@ const languages = [['','Код'],['js','JavaScript'],['ts','TypeScript'],['pytho
 export function CodeBlock({block:b,change}) {
   const area=useRef(null);
   function key(e) {
-    if(e.key!=='Tab')return;
+    if(!e.altKey||!['ArrowRight','ArrowLeft'].includes(e.key))return;
     e.preventDefault();
     const el=e.currentTarget, start=el.selectionStart, end=el.selectionEnd;
     const text=el.value;
     let from=start,to=end,replacement='  ';
-    if(e.shiftKey){
+    if(e.key==='ArrowLeft'){
       from=text.lastIndexOf('\n',start-1)+1;to=from+(text.slice(from).match(/^ {1,2}|^\t/)?.[0].length||0);replacement='';
     }else if(start!==end){
       from=text.lastIndexOf('\n',start-1)+1;replacement='  '+text.slice(from,end).replaceAll('\n','\n  ');
@@ -91,18 +91,29 @@ export function CodeBlock({block:b,change}) {
       {!languages.some(([v])=>v===b.language)&&b.language&&<option value={b.language}>{b.language}</option>}
       {languages.map(([v,label])=><option key={v} value={v}>{label}</option>)}
     </select></div>
-    <textarea ref={area} className="block-code" aria-label="Код" placeholder="Код" rows={Math.max(1,Math.min(200,(b.text||'').split('\n').length))}
+    <textarea ref={area} className="block-code" aria-label="Код" aria-keyshortcuts="Alt+ArrowRight Alt+ArrowLeft" title="Alt + → или ← для изменения отступа" placeholder="Код" rows={Math.max(1,Math.min(200,(b.text||'').split('\n').length))}
       spellCheck={false} value={b.text} onKeyDown={key} onChange={e=>change(b.id,{text:e.target.value},b.id+':code')}/>
   </div>;
 }
 
 export function MapViewport({value, interactive=false, onChange}) {
-  const ref=useRef(null), drag=useRef(null), [size,setSize]=useState([640,360]), [failed,setFailed]=useState(false);
+  const ref=useRef(null), drag=useRef(null), [size,setSize]=useState([640,360]);
+  const [tileErrors,setTileErrors]=useState(()=>new Set());
   useEffect(()=>{
     const el=ref.current, observer=new ResizeObserver(()=>setSize([el.clientWidth,el.clientHeight]));
     observer.observe(el);return ()=>observer.disconnect();
   },[]);
   const tiles=useMemo(()=>mapTiles(value.latitude,value.longitude,value.zoom,...size),[value.latitude,value.longitude,value.zoom,size]);
+  const failed=tiles.length>0&&tiles.every(tile=>tileErrors.has(tile.key));
+  function tileStatus(key, failed) {
+    setTileErrors(current=>{
+      if(current.has(key)===failed)return current;
+      const next=new Set([...current].slice(-127));
+      if(failed)next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }
   const ratio=Number.isFinite(value.width/value.height)&&value.width>0&&value.height>0?value.width/value.height:16/9;
   function down(e) {
     if(!interactive||e.button!==0||![value.latitude,value.longitude,value.zoom].every(Number.isFinite))return;
@@ -119,7 +130,7 @@ export function MapViewport({value, interactive=false, onChange}) {
     role={interactive?'group':'img'} aria-label={interactive?'Карта: двигайте, чтобы выбрать место':'Предпросмотр карты'}
     onPointerDown={down} onPointerMove={move} onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}>
     <div className="rich-map-tiles" aria-hidden="true">{tiles.map(t=><img key={t.key} alt="" draggable={false}
-      src={'https://tile.openstreetmap.org/'+t.z+'/'+t.x+'/'+t.y+'.png'} onError={()=>setFailed(true)}
+      src={'https://tile.openstreetmap.org/'+t.z+'/'+t.x+'/'+t.y+'.png'} onError={()=>tileStatus(t.key,true)} onLoad={()=>tileStatus(t.key,false)}
       style={{left:t.left,top:t.top,width:t.size,height:t.size}}/>)}</div>
     <svg className="rich-map-pin" viewBox="0 0 30 40" aria-hidden="true"><path d="M15 39S2 24 2 15a13 13 0 1 1 26 0c0 9-13 24-13 24Z" fill="#e75459" stroke="white" strokeWidth="2"/><circle cx="15" cy="15" r="5" fill="white"/></svg>
     {interactive&&<div className="rich-map-zoom" onPointerDown={e=>e.stopPropagation()}>
@@ -228,7 +239,7 @@ export function ButtonsBlock({block:b,change}) {
         <label className="rich-dialog-field">Ссылка<input value={button.url||''} placeholder="https:// или tg://..." onChange={e=>patchButton({url:e.target.value})}/></label>}
       <div className="rich-dialog-field">Премиум эмодзи
         <button type="button" onClick={()=>setEmoji(!emoji)}>{button.icon?.text||'☺'} {button.icon?'Изменить':'Выбрать'}</button>
-        {emoji&&<EmojiLibrary onPick={x=>{patchButton({icon:{text:x.text,customId:x.customId}});setEmoji(false);}} onArt={()=>{}}/>}
+        {emoji&&<EmojiLibrary onPick={x=>{patchButton({icon:{text:x.text,customId:x.customId}});setEmoji(false);}}/>}
         {button.icon&&<button type="button" onClick={()=>patchButton({icon:null})}>Убрать эмодзи</button>}
       </div>
       <div className="rich-dialog-field">Цвет<div className="rich-choice-row">

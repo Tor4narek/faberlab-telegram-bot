@@ -11,7 +11,7 @@ import DocumentAttachment from './document-attachment';
 import { prepareImage, audioInfo, removeBackground, videoAsAnimation, mediaType } from './media-client';
 import { zonedDateTime, localDateTime } from '../../lib/time-zone.mjs';
 import TableBlock from './table-block';
-import { MathPreview, MathBlock, CodeBlock, MapBlock, ButtonsBlock } from './rich-block-controls';
+import { Dialog, MathPreview, MathBlock, CodeBlock, MapBlock, ButtonsBlock } from './rich-block-controls';
 import 'katex/dist/katex.min.css';
 import './block-editor.css';
 import './rich-block-controls.css';
@@ -322,8 +322,22 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     setDrag(null);commit(next);
   }
   function dragPosition(t){
-    const el=document.elementFromPoint(t.x,t.y)?.closest('[data-block-id]');
-    if(!el||!root.current?.contains(el)||el.dataset.blockId===t.id)return null;
+    const page=root.current?.querySelector('.block-page');
+    const hit=document.elementFromPoint(t.x,t.y);
+    if(!page?.contains(hit))return null;
+    let el=hit.closest('[data-block-id]');
+    if(!el){
+      // The pointer can stay in the gutter for the whole drag.
+      const source=page.querySelector('[data-block-id="'+CSS.escape(t.id)+'"]');
+      const siblings=[...(source?.parentElement?.children||[])].filter(node=>node.hasAttribute('data-block-id')&&node.getClientRects().length);
+      if(siblings.length){
+        el=siblings.find(node=>t.y<=node.getBoundingClientRect().bottom)||siblings.at(-1);
+      }else{
+        const topLevel=[...page.querySelectorAll(':scope > [data-block-id]')];
+        el=topLevel.find(node=>t.y<=node.getBoundingClientRect().bottom)||topLevel.at(-1);
+      }
+    }
+    if(!el||el.dataset.blockId===t.id||el.closest('.dragging'))return null;
     const r=el.getBoundingClientRect();
     return {id:el.dataset.blockId,after:t.y>r.top+r.height/2};
   }
@@ -505,12 +519,12 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
       setUploads(old=>[...old,{id:token,name:file.name,state:'Загрузка',file,where:placement,kind}]);
       try{
         const mime=mediaType(file),detected=mime==='image/gif'?'animation':mime.startsWith('image/')?'photo':mime.startsWith('video/')?'video':mime.startsWith('audio/')?'audio':'document';
-        if((['photo','video','audio'].includes(kind)&&kind!==detected)||(where.position==='inside'&&!groupMedia.includes(detected)))
+        if((['photo','video','audio'].includes(kind)&&kind!==detected&&!(kind==='photo'&&detected==='animation'))||(where.position==='inside'&&!groupMedia.includes(detected)))
           throw Error('Тип файла не подходит для этого блока');
         const options={signal:controller.signal,onProgress:percent=>setUploads(old=>old.map(x=>x.id===token?{...x,state:'Загрузка '+Math.round(percent)+'%'}:x))};
         const prepared=kind==='document'?{file}:await prepareImage(file,options);
         const media=await upload(prepared.file,{...options,originalId:prepared.originalId});
-        const type=kind==='media'?detected:kind;
+        const type=kind==='media'||(kind==='photo'&&detected==='animation')?detected:kind;
         let audio=type==='audio'?await audioInfo(file):null;
         if(audio){const {picture,...meta}=audio;audio=meta;
           if(picture)try{const cover=await upload(picture,{signal:controller.signal});audio.coverAssetId=cover.id;}catch{} }
@@ -792,8 +806,16 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
           {['left','center','right'].map((v,i)=><button type="button" key={v} onClick={()=>{align(v);setToolMenu(null);}}>
             <EditorIcon name={v}/>{['Слева','По центру','Справа'][i]}</button>)}
         </div></>:
-        [['inlineButton','Кнопка в тексте'],['section','Ссылка на раздел'],['datetime','Дата и время'],['math','Формула'],['footnote','Сноска']].map(([k,l])=>
-          <button type="button" key={k} onClick={()=>{setToolMenu(null);openToken(k);}}>{l}</button>)}</div>
+        <>
+          <div className="mobile-insert-tools">
+            <button type="button" onClick={()=>{setToolMenu(null);chooseFile('media');}}>Фото и видео</button>
+            <button type="button" onClick={()=>{setToolMenu(null);chooseFile('document');}}>Файл</button>
+            <button type="button" onClick={()=>{setToolMenu(null);openToken('emoji');}}>Эмодзи</button>
+            <button type="button" onClick={()=>{setToolMenu(null);markdownInput.current?.click();}}>Импорт .md</button>
+          </div>
+          {[['inlineButton','Кнопка в тексте'],['section','Ссылка на раздел'],['datetime','Дата и время'],['math','Формула'],['footnote','Сноска']].map(([k,l])=>
+            <button type="button" key={k} onClick={()=>{setToolMenu(null);openToken(k);}}>{l}</button>)}
+        </>}</div>
     </EditorPopover>}
     {floating&&<div className="block-floating" style={floating} onMouseDown={e=>e.preventDefault()}>{formatButtons()}</div>}
     {message&&<p role="alert">{message} · Перейдите в Markdown для исправления.</p>}
@@ -834,8 +856,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
           found.siblings.splice(found.index+1,0,b);commit(next);setActive(b.id);}
         setEmojiMedia(null);
       }}/>}
-      {tokenDialog&&<div className="block-picker-layer"><div className="block-picker" role="dialog" aria-modal="true" aria-label="Вставка"
-      onKeyDown={e=>{if(e.key==='Escape')setTokenDialog(null);}}>
+      {tokenDialog&&<Dialog title="Вставка" onClose={()=>setTokenDialog(null)}>
       <h3>{({emoji:'Эмодзи',link:'Ссылка',inlineButton:'Кнопка в тексте',section:'Ссылка на раздел',datetime:'Дата и время',math:'Формула',footnote:'Сноска'})[tokenDialog.type]}</h3>
       {['emoji','link','inlineButton','section','datetime'].includes(tokenDialog.type)&&<Field label="Текст" value={tokenDialog.text}
         onChange={v=>setTokenDialog({...tokenDialog,text:v})}/>}
@@ -850,7 +871,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
         <Field label="Цвет" value={tokenDialog.buttonStyle} options={[['','Обычная'],['primary','Синяя'],['success','Зелёная'],['danger','Красная']]}
           onChange={v=>setTokenDialog({...tokenDialog,buttonStyle:v})}/>
         <button type="button" onClick={()=>setTokenDialog({...tokenDialog,pickButtonEmoji:!tokenDialog.pickButtonEmoji})}>Премиум эмодзи</button>
-        {tokenDialog.pickButtonEmoji&&<EmojiLibrary onPick={x=>setTokenDialog({...tokenDialog,buttonIcon:{text:x.text,customId:x.customId},pickButtonEmoji:false})} onArt={()=>{}}/>}
+        {tokenDialog.pickButtonEmoji&&<EmojiLibrary onPick={x=>setTokenDialog({...tokenDialog,buttonIcon:{text:x.text,customId:x.customId},pickButtonEmoji:false})}/>}
         {tokenDialog.buttonIcon&&<button type="button" onClick={()=>setTokenDialog({...tokenDialog,buttonIcon:null})}>Убрать эмодзи</button>}
       </>}
       {tokenDialog.type==='section'&&<Field label="Заголовок" value={tokenDialog.target} onChange={v=>setTokenDialog({...tokenDialog,target:v})}
@@ -867,7 +888,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
       {tokenDialog.type==='footnote'&&<><small>Номер сноски обновляется автоматически.</small><label className="block-field">Текст сноски<textarea value={tokenDialog.note||''} onChange={e=>setTokenDialog({...tokenDialog,note:e.target.value})}/></label></>}
       {tokenDialog.error&&<p role="alert">{tokenDialog.error}</p>}
       <button onClick={applyToken}>Вставить</button> <button onClick={()=>setTokenDialog(null)}>Отмена</button>
-    </div></div>}
+    </Dialog>}
     <input hidden ref={fileInput} type="file" multiple onChange={e=>{addFiles(e.target.files);e.target.value='';}}/>
     <input hidden ref={markdownInput} type="file" accept=".md,text/markdown" onChange={e=>{importFile(e.target.files[0]);e.target.value='';}}/>
     {moveDialog&&<div className="block-picker-layer"><div className="block-picker" role="dialog" aria-modal="true"><h3>Переместить медиа</h3>
@@ -877,7 +898,12 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     {menu&&<EditorPopover anchor={menuAnchor.current} onClose={cancelMenu} label="Добавить блок" className="blocks-popover">
       <div onKeyDown={e=>{
         if(e.target!==search.current)return;
-        if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();setChoice(n=>(n+(e.key==='ArrowDown'?1:-1)+Math.max(matches.length,1))%Math.max(matches.length,1));}
+        if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+          e.preventDefault();
+          const next=(choice+(e.key==='ArrowDown'?1:-1)+Math.max(matches.length,1))%Math.max(matches.length,1);
+          e.currentTarget.querySelectorAll('.block-picker-grid button')[next]?.scrollIntoView({block:'nearest'});
+          setChoice(next);
+        }
         if(e.key==='Enter'&&matches[choice]){e.preventDefault();insert(matches[choice].key,menu);}
       }}>
         <input ref={search} data-autofocus aria-label="Поиск блока" placeholder="Поиск блока…" value={query} onChange={e=>{setQuery(e.target.value);setChoice(0);}}/>
