@@ -1,12 +1,17 @@
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { catalog } from '../lib/post-blocks.mjs';
 
 const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH||'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true,args:['--no-sandbox']});
 const page=await browser.newPage({viewport:{width:1600,height:1000}});
 const rows=new Map(),errors=[];let conflictNext=false,publishes=0;
+const screenshots=process.env.LAYOUT_SCREENSHOTS;
+if(screenshots)await mkdir(screenshots,{recursive:true});
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII=','base64');
 page.on('pageerror',e=>errors.push(e.message));
+await page.route('https://www.openstreetmap.org/**',route=>route.fulfill({body:'Карта',contentType:'text/plain'}));
 await page.route('**/api/**',async route=>{
   const req=route.request(),path=new URL(req.url()).pathname,reply=(json,status=200)=>route.fulfill({json,status});
   if(path==='/api/dot/me')return reply({role:'editor'});
@@ -37,8 +42,55 @@ await page.route('**/api/**',async route=>{
 try{
   await page.goto(process.env.TEST_URL||'http://localhost:3210/dot');
   await page.getByRole('navigation',{name:'Разделы Workspace'}).getByRole('button',{name:/Посты/}).click();
+  await page.getByRole('heading',{name:'Посты.'}).waitFor();
+  assert.equal(await page.locator('.block-editor').count(),0,'Список должен открываться первым');
+  if(screenshots)await page.screenshot({path:join(screenshots,'posts-list.png')});
+  await page.getByRole('button',{name:/Новый пост/}).click();
   const editor=page.locator('[contenteditable="true"]').first();await editor.waitFor({timeout:60000});
+  for(const viewport of [{width:1600,height:1000},{width:1024,height:768},{width:390,height:844}]){
+    await page.setViewportSize(viewport);
+    const toolbar=page.locator('.block-toolbar');
+    const dimensions=await toolbar.evaluate(el=>({width:el.clientWidth,scrollWidth:el.scrollWidth,height:el.clientHeight,scrollHeight:el.scrollHeight}));
+    assert.ok(dimensions.scrollWidth<=dimensions.width+1,'Горизонтальный скролл панели '+JSON.stringify(viewport));
+    assert.ok(dimensions.scrollHeight<=dimensions.height+1,'Вертикальный скролл панели '+JSON.stringify(viewport));
+    await page.getByRole('button',{name:/Блоки/}).click();
+    const menu=page.getByRole('dialog',{name:'Добавить блок'});
+    await menu.waitFor();
+    assert.equal(await menu.evaluate(el=>getComputedStyle(el).position),'fixed','Меню должно быть поверх страницы');
+    const box=await menu.boundingBox();
+    assert.ok(box&&box.x>=0&&box.y>=0&&box.x+box.width<=viewport.width+1&&box.y+box.height<=viewport.height+1,'Меню вне экрана '+JSON.stringify(viewport));
+    if(screenshots&&viewport.width!==1024)await page.screenshot({path:join(screenshots,'editor-'+viewport.width+'.png')});
+    await page.keyboard.press('Escape');await menu.waitFor({state:'hidden'});
+    const layout=await page.locator('.workspace-editor-main').evaluate(el=>{
+      const rect=s=>el.querySelector(s).getBoundingClientRect();
+      const head=rect('.post-editor-head'),tools=rect('.post-editor-tools'),bar=rect('.block-toolbar'),canvas=rect('.block-page');
+      return {head:head.bottom,toolsTop:tools.top,tools:tools.bottom,barTop:bar.top,bar:bar.bottom,canvas:canvas.top,
+        width:el.clientWidth,scrollWidth:el.scrollWidth};
+    });
+    assert.ok(layout.head<=layout.toolsTop+1&&layout.tools<=layout.barTop+1&&layout.bar<=layout.canvas+1,'Наложение элементов '+JSON.stringify(viewport));
+    assert.ok(layout.scrollWidth<=layout.width+1,'Горизонтальный скролл страницы '+JSON.stringify(viewport));
+    assert.equal(await page.locator('.block-editor input[type=file]:visible').count(),0,'Нативное поле файла видно');
+    if(screenshots&&viewport.width!==1024)await page.screenshot({path:join(screenshots,'canvas-'+viewport.width+'.png')});
+    if(viewport.width===390){
+      await page.getByRole('button',{name:'Действия с постом'}).click();
+      await page.getByRole('dialog',{name:'Действия с постом'}).getByRole('button',{name:'Настройки поста'}).waitFor();
+      await page.keyboard.press('Escape');
+    }
+  }
+  await page.setViewportSize({width:1600,height:1000});
+  await editor.fill('Тестовый пост');await editor.press('Control+a');
+  await page.getByRole('button',{name:'Формат',exact:true}).click();
+  await page.getByRole('dialog',{name:'Формат текста'}).getByRole('button',{name:'Ссылка'}).click();
+  const linkDialog=page.getByRole('dialog',{name:'Вставка'});
+  await linkDialog.getByLabel('Ссылка',{exact:true}).fill('https://example.com/');
+  await linkDialog.getByRole('button',{name:'Вставить',exact:true}).click();
+  await page.locator('.block-editor a[href="https://example.com/"]').waitFor();
   await editor.fill('Тестовый пост');await editor.press('End');await editor.press('Enter');
+  const pasteTarget=page.locator('.block-editor [data-inline-editor]').nth(1);
+  await pasteTarget.evaluate(el=>{const data=new DataTransfer();data.setData('text/plain','## Вставленный заголовок\n\n**Вставленный текст**');
+    el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));});
+  await page.locator('.block-h2').filter({hasText:'Вставленный заголовок'}).waitFor();
+  await page.locator('.block-editor strong').filter({hasText:'Вставленный текст'}).waitFor();
   await page.getByRole('button',{name:/Блоки/}).click();
   const picker=page.getByRole('dialog',{name:'Добавить блок'});
   const command=label=>picker.getByRole('button',{name:new RegExp(label+'$')});
@@ -51,13 +103,35 @@ try{
     const dialog=page.getByRole('dialog',{name:'Вставка'});
     if(await dialog.count()){
       if(entry.key==='inlineButton')await dialog.getByLabel('Ссылка').fill('https://example.com/');
-      if(entry.key==='section')await dialog.getByLabel('Заголовок').selectOption({index:1});
+      if(entry.key==='section'){
+        await dialog.getByLabel('Заголовок').selectOption('new');
+        await dialog.getByLabel('Название якоря').fill('Новый раздел');
+      }
       if(entry.key==='footnote')await dialog.getByLabel('Текст сноски').fill('Проверка сноски');
       await dialog.getByRole('button',{name:'Вставить',exact:true}).click();
       await dialog.waitFor({state:'hidden'});
     }
     assert.equal(await page.locator('.block-editor [role="alert"]').count(),0,entry.key);
   }
+  const list=page.locator('.block-list').first(),items=list.getByRole('textbox',{name:'Пункт списка'});
+  await items.first().fill('Первый');await list.getByRole('button',{name:'＋ Пункт'}).first().click();
+  await items.nth(1).fill('Второй');await items.nth(1).press('Tab');
+  await list.locator('.block-list').waitFor();await items.nth(1).press('Shift+Tab');
+  await list.locator('.block-list').waitFor({state:'detached'});await items.nth(1).press('Alt+ArrowUp');
+  assert.equal(await items.first().innerText(),'Второй');
+  assert.ok(await page.getByTitle('Предпросмотр карты').count());
+  await page.getByRole('button',{name:/Настройки поста/}).click();
+  await page.getByLabel('Хэштеги',{exact:true}).fill('#faber_тест');
+  await page.getByLabel('Подпись',{exact:true}).fill('Faber Lab');
+  await page.getByLabel('Обложка',{exact:true}).selectOption('upload');
+  assert.equal(await page.locator('.post-drawer input[type=file]:visible').count(),0,'Нативная кнопка файла видна');
+  await selectPhoto(()=>page.getByRole('button',{name:'Выбрать фото'}).click());
+  await page.locator('.post-drawer .cover-thumb').waitFor();
+  await page.getByText('sample.png',{exact:true}).waitFor();
+  await page.getByLabel('Обложка',{exact:true}).selectOption('none');
+  await page.getByRole('button',{name:'Закрыть панель'}).click();
+  await page.getByRole('button',{name:'Вставить в текст'}).click();
+  await page.locator('.block-editor [data-inline-editor]').filter({hasText:'Faber Lab'}).last().waitFor();
   async function selectPhoto(action){
     const chooser=page.waitForEvent('filechooser');await action();
     await (await chooser).setFiles({name:'sample.png',mimeType:'image/png',buffer:png});
@@ -71,14 +145,21 @@ try{
     await selectPhoto(()=>page.getByRole('button',{name:'＋ Медиа'}).last().click());
     await page.locator('.block-media img').nth(count).waitFor();
   }
+  const mediaCount=await page.locator('.block-media img').count();
+  await page.getByRole('textbox',{name:'Подпись медиа'}).first().fill('Подпись сохраняется');
+  const replaced=page.waitForResponse(r=>r.url().endsWith('/api/workspace/v1/media')&&r.request().method()==='POST');
+  await selectPhoto(()=>page.getByRole('button',{name:'Заменить файл'}).first().click());await replaced;
+  assert.equal(await page.locator('.block-media img').count(),mediaCount);
   await page.getByRole('button',{name:'Сохранить',exact:true}).click();
   await page.getByText('Сохранено',{exact:true}).waitFor();
-  const saved=[...rows.values()][0].document.blockDocument;
+  const savedPost=[...rows.values()][0].document,saved=savedPost.blockDocument;
+  assert.equal(savedPost.includeFooter,false);
+  assert.ok(JSON.stringify(saved).includes('Подпись сохраняется'));
   assert.ok(saved,'Block document was not saved');
   const headings=saved.blocks.filter(b=>b.type==='heading').map(b=>b.size);
   for(let size=1;size<=6;size++)assert.ok(headings.includes(size),'H'+size);
   const encoded=JSON.stringify(saved);
-  for(const type of ['paragraph','list','blockquote','expandable_blockquote','divider','details','pullquote','table','map','buttons','pre','mathematical_expression','reference','footer','button','anchor_link','date_time','reference_link','photo','gallery','collage','slideshow'])
+  for(const type of ['paragraph','list','blockquote','expandable_blockquote','divider','details','pullquote','table','map','buttons','pre','mathematical_expression','reference','anchor','footer','button','anchor_link','date_time','reference_link','photo','gallery','collage','slideshow'])
     assert.ok(encoded.includes('"type":"'+type+'"'),'Missing '+type);
   await page.getByRole('button',{name:/Блоки/}).click();await command('Таблица').click();
   await page.getByRole('textbox',{name:'Ячейка 2-2'}).last().fill('Ячейка');
@@ -106,6 +187,12 @@ try{
   await page.getByRole('button',{name:'Подтвердить публикацию'}).click();
   await page.getByText('Опубликовано',{exact:true}).first().waitFor();assert.equal(publishes,1);
   assert.match([...rows.values()][0].document.markdown,/Новая версия/);assert.deepEqual(errors,[]);
+  await page.getByRole('button',{name:'К списку постов'}).click();
+  await page.getByRole('heading',{name:'Посты.'}).waitFor();
+  await page.locator('.result-card').first().click();
+  await page.locator('.block-editor').waitFor();
+  await page.getByRole('button',{name:'К списку постов'}).click();
+  await page.reload();await page.getByRole('heading',{name:'Посты.'}).waitFor();
   console.log('Каталог, вложенные блоки, Markdown, конфликт, предпросмотр и публикация проверены');
 }catch(e){await page.screenshot({path:'workspace-editor-failure.png',fullPage:true});console.error((await page.locator('body').innerText()).slice(0,3000),errors);throw e;}
 finally{await browser.close();}

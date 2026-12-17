@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { compileDocument, safeLink, plainBlocks } from '../../lib/post-document.mjs';
+import { mapEmbedUrl } from '../../lib/post-blocks.mjs';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 
@@ -56,9 +57,8 @@ function Block({block:b}) {
   if (b.type==='buttons')return <div className="tg-buttons"><div style={{justifyContent:b.align}}>{b.buttons.map((x,i)=><a key={i} href={safeLink(x.url)||undefined}>{x.text} ↗</a>)}</div></div>;
   if (['collage','slideshow','album'].includes(b.type))return <figure className={'tg-'+b.type}><div>{b.blocks.map((x,i)=><Block key={i} block={x}/>)}</div>{cap}</figure>;
   if (b.type==='map'){
-    const lat=b.location.latitude,lon=b.location.longitude,delta=180/Math.pow(2,b.zoom);
-    const src='https://www.openstreetmap.org/export/embed.html?bbox='+[lon-delta,Math.max(-90,lat-delta/2),lon+delta,Math.min(90,lat+delta/2)].join(',')+'&marker='+lat+','+lon;
-    return <figure><iframe title="Карта" loading="lazy" src={src} style={{width:'100%',height:Math.min(b.height,400),border:0}}/>{cap}</figure>;
+    const src=mapEmbedUrl({...b.location,zoom:b.zoom});
+    return <figure>{src&&<iframe title="Карта" loading="lazy" referrerPolicy="no-referrer" src={src} style={{width:'100%',height:Math.min(b.height,400),border:0}}/>}{cap}</figure>;
   }
   if (b.type==='divider') return <hr/>;
   if (b.type==='blockquote'||b.type==='expandable_blockquote') {

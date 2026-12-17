@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { catalog, createBlock, importMarkdown, exportMarkdown, validateBlocks, compileBlocks, cloneBlock } from '../lib/post-blocks.mjs';
+import { catalog, createBlock, importMarkdown, exportMarkdown, validateBlocks, compileBlocks, cloneBlock, numberFootnotes, mapEmbedUrl } from '../lib/post-blocks.mjs';
 import { emptyDocument, compileDocument, telegramRichBlocks, validateDocument } from '../lib/post-document.mjs';
 
 const asset='11111111-1111-4111-8111-111111111111';
@@ -44,4 +44,26 @@ test('Reject unsafe or malformed documents and report dangling references',()=>{
   assert.throws(()=>validateBlocks({version:2,blocks:[ref,ref]}));
   assert.ok(compileDocument({...emptyDocument(),blockDocument:{version:2,blocks:[createBlock('paragraph')]}}).errors.length);
   assert.throws(()=>validateDocument({...emptyDocument(),variants:{telegram:{markdown:'',blockDocument:{version:2,blocks:[b]}}}}));
+});
+test('Footnotes follow document order after moving blocks and retain their targets',()=>{
+  const first={...createBlock('paragraph'),text:{type:'reference_link',text:'7',reference_name:'note-a',auto_number:true}};
+  const second={...createBlock('paragraph'),text:{type:'reference_link',text:'2',reference_name:'note-b',auto_number:true}};
+  const notes=[{id:crypto.randomUUID(),type:'reference',name:'note-a',text:'Первая'},
+    {id:crypto.randomUUID(),type:'reference',name:'note-b',text:'Вторая'}];
+  const doc=numberFootnotes({version:2,blocks:[second,first,...notes]});
+  assert.equal(doc.blocks[0].text.text,'1');assert.equal(doc.blocks[1].text.text,'2');
+  const plan=compileBlocks(doc);assert.deepEqual(plan.errors,[]);
+  assert.deepEqual(plan.blocks[0].text,{type:'reference_link',text:'1',reference_name:'note-b'});
+  assert.equal(second.text.text,'2','normalization must not mutate the source');
+});
+test('Map preview validates coordinates and section anchors compile to native blocks',()=>{
+  assert.equal(mapEmbedUrl({latitude:91,longitude:0,zoom:12}),null);
+  assert.equal(mapEmbedUrl({latitude:0,longitude:0,zoom:25}),null);
+  const map=new URL(mapEmbedUrl({latitude:55.75,longitude:37.62,zoom:12}));
+  assert.equal(map.searchParams.get('marker'),'55.75,37.62');
+  const anchor={id:crypto.randomUUID(),type:'anchor',name:'section_1',label:'Раздел'};
+  const link={...createBlock('paragraph'),text:{type:'anchor_link',text:'К разделу',anchor_name:'section_1'}};
+  const plan=compileBlocks({version:2,blocks:[anchor,link]});
+  assert.deepEqual(plan.errors,[]);assert.deepEqual(plan.blocks[0],{type:'anchor',name:'section_1'});
+  assert.throws(()=>validateBlocks({version:2,blocks:[{...anchor,name:'bad name'}]}));
 });

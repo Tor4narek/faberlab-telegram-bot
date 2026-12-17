@@ -1,6 +1,9 @@
 'use client';
 const extensions={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif',heic:'image/heic',heif:'image/heif',
   mp4:'video/mp4',mov:'video/quicktime',webm:'video/webm',mp3:'audio/mpeg',m4a:'audio/mp4',wav:'audio/wav',ogg:'audio/ogg',flac:'audio/flac',pdf:'application/pdf',txt:'text/plain'};
+export function mediaType(file){
+  return file.type||extensions[file.name.split('.').at(-1)?.toLowerCase()]||'application/octet-stream';
+}
 async function json(url,body,signal){
   const r=await fetch('/api/workspace/v1/'+url,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,signal});
   const data=await r.json();if(!r.ok)throw Error(data.error||'Ошибка загрузки');return data;

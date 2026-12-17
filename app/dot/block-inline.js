@@ -67,7 +67,7 @@ export function inlineCommand(command,value) {
   const el=(selection.anchorNode?.nodeType===1?selection.anchorNode:selection.anchorNode?.parentElement)?.closest('[data-inline-editor]');
   el?.dispatchEvent(new Event('input',{bubbles:true}));
 }
-export default function InlineEditor({value='',onChange,onFocus,onKeyDown,onSplit,onTokenEdit,placeholder='Введите текст',className='',label='Текст',align}) {
+export default function InlineEditor({value='',onChange,onFocus,onKeyDown,onSplit,onTokenEdit,onPasteMarkdown,placeholder='Введите текст',className='',label='Текст',align}) {
   const ref=useRef(null),last=useRef(null);
   useEffect(()=>{
     const el=ref.current, serialized=JSON.stringify(value);
@@ -76,7 +76,12 @@ export default function InlineEditor({value='',onChange,onFocus,onKeyDown,onSpli
   },[value]);
   function changed(){const next=readRoot(ref.current);last.current=JSON.stringify(next);onChange(next);}
   function paste(e){
-    e.preventDefault();const html=e.clipboardData.getData('text/html');
+    const html=e.clipboardData.getData('text/html'),text=e.clipboardData.getData('text/plain');
+    if(!html&&onPasteMarkdown&&/(?:^|\n)(?:#{1,6} |[-*+] |\d+\. |> |```|---\s*$)|\*\*\S[\s\S]*?\*\*|~~\S[\s\S]*?~~|`[^`\n]+`|\[[^\]\n]+\]\([^)\n]+\)/.test(text)){
+      const parts=splitAtSelection(ref.current);
+      if(parts&&onPasteMarkdown(text,...parts)){e.preventDefault();return;}
+    }
+    e.preventDefault();
     if(html){
       const parsed=new DOMParser().parseFromString(html,'text/html');
       const safe=[...parsed.body.childNodes].map(readNode);

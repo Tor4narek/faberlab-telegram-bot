@@ -1,0 +1,13 @@
+.dot-board .file-picker {
+  display: grid; gap: 6px; min-width: 0; margin: 12px 0; color: var(--ws-muted, #a4a9a1);
+}
+.dot-board .file-picker-title { font-size: 13px; font-weight: 700; color: #d7dad4; }
+.dot-board .file-picker-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.dot-board .file-picker button {
+  display: inline-flex; align-items: center; gap: 7px; width: auto; margin: 0;
+  min-height: 36px; padding: 7px 11px; border: 1px solid #ffffff25;
+  border-radius: 8px; background: #ffffff09; color: #f3f4f1; font-size: 13px;
+}
+.dot-board .file-picker button:hover { background: #ffffff16; transform: none; }
+.file-picker-name { min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+.file-picker input[hidden], .block-editor input[hidden] { display: none !important; }

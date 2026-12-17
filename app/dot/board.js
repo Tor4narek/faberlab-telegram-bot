@@ -28,7 +28,7 @@ export default function Board() {
   }
   useEffect(() => {
     const url=new URL(location.href);
-    if(url.pathname.startsWith('/dot/posts/')||url.searchParams.has('post')||url.searchParams.get('workspace')==='posts')setMode('posts');
+    if(url.pathname.startsWith('/dot/posts/')||url.searchParams.has('post')||url.searchParams.get('workspace')==='posts'||url.searchParams.get('new')==='1')setMode('posts');
     fetch('/api/workspace/auth/config').then(r=>r.json()).then(x=>setTelegramLogin(!!x.telegramLogin)).catch(()=>{});
     const init=new URLSearchParams(location.hash.slice(1)).get('tgWebAppData');
     if(init){
@@ -42,7 +42,11 @@ export default function Board() {
     const pending=[];
     window.dispatchEvent(new CustomEvent('workspace-flush',{detail:pending}));
     await Promise.all(pending);
-    if(key!=='posts'){const u=new URL(location.href);u.pathname='/dot';u.searchParams.delete('post');history.replaceState({},'',u);}
+    {const u=new URL(location.href);
+      if(key!=='posts'){u.pathname='/dot';u.searchParams.delete('post');u.searchParams.delete('new');u.searchParams.delete('workspace');}
+      else if(!u.pathname.startsWith('/dot/posts/'))u.searchParams.set('workspace','posts');
+      history.replaceState({},'',u);
+    }
     setMode(key);setSearch('');setFilter('all');setNotice('');await refresh();
   }
   async function act(action, extra = {}) {

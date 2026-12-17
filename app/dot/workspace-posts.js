@@ -9,7 +9,11 @@ import PostPreview from './post-preview';
 import WorkspaceAccess from './workspace-access';
 import WorkspacePartners from './workspace-partners';
 import WorkspacePublicationSettings from './workspace-publication-settings';
+import FilePicker from './file-picker';
+import EditorIcon from './editor-icon';
+import EditorPopover from './editor-popover';
 import './workspace-posts.css';
+import './workspace-editor-layout.css';
 const RichEditor=dynamic(()=>import('./block-editor'),{ssr:false,loading:()=> <p>Загружаем редактор…</p>});
 const apiRoot='/api/workspace/v1/';
 async function request(path,method='GET',body,headers={}) {
@@ -25,22 +29,28 @@ const title=doc=>doc.title||((doc.blockDocument?.blocks||[]).map(b=>plainInline(
 function setUrl(id,replace=false) {
   const url=new URL(location.href);
   url.pathname=id?'/dot/posts/'+encodeURIComponent(id):'/dot';
-  url.searchParams.delete('post');
+  url.searchParams.delete('post');url.searchParams.delete('new');
+  if(!id)url.searchParams.set('workspace','posts');
   history[replace?'replaceState':'pushState']({},'',url);
+}
+function setNewUrl() {
+  const url=new URL(location.href);
+  url.pathname='/dot';url.searchParams.delete('post');url.searchParams.set('workspace','posts');url.searchParams.set('new','1');
+  history.pushState({},'',url);
 }
 function currentPost() {
   const url=new URL(location.href);
   return /^\/dot\/posts\/([^/]+)\/?$/.exec(url.pathname)?.[1]||url.searchParams.get('post');
 }
 export default function WorkspacePosts({templates=[],onExit}) {
-  const [id,setId]=useState(null),[creating,setCreating]=useState(true),[loaded,setLoaded]=useState(false),[editorKey,setEditorKey]=useState(0);
+  const [id,setId]=useState(null),[creating,setCreating]=useState(false),[loaded,setLoaded]=useState(false),[editorKey,setEditorKey]=useState(0);
   const [canManage,setCanManage]=useState(false),[accessOpen,setAccessOpen]=useState(false);
   const [canPartners,setCanPartners]=useState(false),[partnersOpen,setPartnersOpen]=useState(false);
   const [deliverySettings,setDeliverySettings]=useState(false);
   const [rows,setRows]=useState([]),[cursor,setCursor]=useState(null),[search,setSearch]=useState(''),[filter,setFilter]=useState('all');
   const [destinations,setDestinations]=useState([]),[error,setError]=useState(''),[loading,setLoading]=useState(false);
   useEffect(()=>{
-    const sync=()=>{setId(currentPost());setCreating(!currentPost());setEditorKey(k=>k+1);};
+    const sync=()=>{setId(currentPost());setCreating(new URL(location.href).searchParams.get('new')==='1');setEditorKey(k=>k+1);};
     sync();setLoaded(true);window.addEventListener('popstate',sync);
     request('destinations').then(x=>setDestinations(x.rows)).catch(e=>setError(e.message));
     request('access').then(()=>setCanManage(true)).catch(()=>{});
@@ -57,7 +67,7 @@ export default function WorkspacePosts({templates=[],onExit}) {
     },250);
     return ()=>{cancelled=true;clearTimeout(timer);};
   },[loaded,id,creating,search,filter]);
-  function back(){setId(null);setCreating(true);setEditorKey(k=>k+1);setUrl(null);onExit?.();}
+  function back(){setId(null);setCreating(false);setEditorKey(k=>k+1);setUrl(null);}
   if(id||creating) return <PostEditor key={editorKey} id={id} destinations={destinations}
     templates={templates} canManage={canManage} onManage={()=>setAccessOpen(true)} canPartners={canPartners} onPartners={()=>setPartnersOpen(true)}
     accessPanel={<>{accessOpen&&<WorkspaceAccess request={request} onClose={()=>setAccessOpen(false)}/>}
@@ -66,19 +76,24 @@ export default function WorkspacePosts({templates=[],onExit}) {
         <WorkspacePublicationSettings request={request} destinations={destinations}/></section></div>}</>}
     onDeliverySettings={()=>setDeliverySettings(true)}
     onBack={back} onCreated={newId=>{setId(newId);setCreating(false);setUrl(newId,true);}}
-    onNew={()=>{setId(null);setCreating(true);setEditorKey(k=>k+1);setUrl(null);}}
+    onNew={()=>{setId(null);setCreating(true);setEditorKey(k=>k+1);setNewUrl();}}
     onOpen={newId=>{setId(newId);setCreating(false);setEditorKey(k=>k+1);setUrl(newId);}}/>;
   return <section className="workspace-posts">
     <div className="section-head"><div><small>FABER LAB / КОНТЕНТ</small><h2>Посты.</h2><p>Редактор, обложки и публикации.</p></div>
-      <button className="primary-action" onClick={()=>setCreating(true)}>＋ Новый пост</button></div>
-    {canManage&&<WorkspacePublicationSettings request={request} destinations={destinations}/>}
+      <div className="post-list-actions">{canManage&&<button onClick={()=>setDeliverySettings(true)}>Настройки публикации</button>}
+        {canManage&&<button onClick={()=>setAccessOpen(true)}>Доступ</button>}{canPartners&&<button onClick={()=>setPartnersOpen(true)}>Боты</button>}
+        <button className="primary-action" onClick={()=>{setEditorKey(k=>k+1);setCreating(true);setNewUrl();}}>＋ Новый пост</button></div></div>
+    {accessOpen&&<WorkspaceAccess request={request} onClose={()=>setAccessOpen(false)}/>}
+    {partnersOpen&&<WorkspacePartners request={request} destinations={destinations} onClose={()=>setPartnersOpen(false)} onChanged={()=>request('destinations').then(x=>setDestinations(x.rows)).catch(()=>{})}/>}
+    {deliverySettings&&<div className="publish-dialog"><section className="panel" role="dialog" aria-modal="true"><button onClick={()=>setDeliverySettings(false)}>Закрыть</button>
+      <WorkspacePublicationSettings request={request} destinations={destinations}/></section></div>}
     {error&&<p role="alert" className="error">{error}</p>}
     <div className="filters"><input aria-label="Поиск постов" placeholder="Поиск по тексту…" value={search} onChange={e=>setSearch(e.target.value)}/>
       <select aria-label="Статус поста" value={filter} onChange={e=>setFilter(e.target.value)}>
         <option value="all">Все</option><option value="draft">Черновики</option><option value="published">Опубликованные</option>
       </select></div>
-    <div className="result-grid">{rows.map(r=><button className="result-card" key={r.id} onClick={()=>{setId(r.id);setUrl(r.id);}}>
-      {r.document.cover?.mode!=='none'&&<img className="post-thumbnail" loading="lazy"
+    <div className="result-grid">{rows.map(r=><button className="result-card" key={r.id} onClick={()=>{setId(r.id);setCreating(false);setEditorKey(k=>k+1);setUrl(r.id);}}>
+      {r.document.cover&&r.document.cover.mode!=='none'&&<img className="post-thumbnail" loading="lazy"
         src={r.document.cover.assetId?apiRoot+'media/'+r.document.cover.assetId:apiRoot+'posts/'+r.id+'/thumbnail'}
         onError={e=>{e.currentTarget.style.display='none';}} alt=""/>}
       <span className={'status '+(r.published?'done':'review')}>{r.published?'Опубликовано':'Черновик'}</span>
@@ -132,8 +147,9 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
   const [conflict,setConflict]=useState(null),[otherTarget,setOtherTarget]=useState(''),[viewTarget,setViewTarget]=useState('');
   const [pendingDelivery,setPendingDelivery]=useState(null);
   const [settingsOpen,setSettingsOpen]=useState(false);
+  const [actionAnchor,setActionAnchor]=useState(null);
   const [canvasView,setCanvasView]=useState('edit');
-  const [libraryOpen,setLibraryOpen]=useState(true),[sourceDraft,setSourceDraft]=useState(''),[sourceDirty,setSourceDirty]=useState(false);
+  const [libraryOpen,setLibraryOpen]=useState(false),[sourceDraft,setSourceDraft]=useState(''),[sourceDirty,setSourceDirty]=useState(false);
   const [editorVersion,setEditorVersion]=useState(0);
   const sourceState=useRef({dirty:false,text:''});
   const recoveryKey=id=>'faber-workspace-recovery:'+ (id||'new');
@@ -429,10 +445,23 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
       onOpen={id=>{if(id!==state.current.id)act(async()=>{await save();onOpen(id);});}}
       onNew={()=>act(async()=>{await save();onNew();})}/>}
     <main className="workspace-editor-main">
-    <div className="post-editor-head"><button title="Вернуться в Workspace" onClick={()=>act(leave)}>←</button><button title={libraryOpen?'Свернуть библиотеку':'Открыть библиотеку'} onClick={()=>setLibraryOpen(!libraryOpen)}>{libraryOpen?'◧':'☰'}</button>
+    <div className="post-editor-head"><button type="button" className="editor-head-icon" title="К списку постов" aria-label="К списку постов" onClick={()=>act(leave)}><EditorIcon name="back"/></button>
+      <button type="button" className="editor-head-icon" title={libraryOpen?'Свернуть библиотеку':'Открыть библиотеку'} aria-label="Библиотека постов" aria-expanded={libraryOpen} onClick={()=>setLibraryOpen(!libraryOpen)}><EditorIcon name="panel"/></button>
       <div className="editor-title"><strong>{title(doc)}</strong><small role="status">{saveState||'Новый черновик'}</small></div>
-      <div className="post-head-actions">{canManage&&<><button type="button" onClick={onManage}>Доступ</button><button type="button" onClick={onDeliverySettings}>Доставка</button></>}{canPartners&&<button type="button" onClick={onPartners}>Боты</button>}<button type="button" aria-expanded={settingsOpen} aria-controls="post-settings-drawer" onClick={()=>setSettingsOpen(true)}>⚙ Настройки поста</button>
-      {button('Сохранить',()=>save(true))}<button className="primary-action" disabled={busy||!!pendingDelivery||(!doc.markdown.trim()&&doc.cover.mode==='none')} onClick={()=>act(check)}>Публикация</button></div></div>
+      <div className="post-head-actions desktop-editor-actions">{canManage&&<><button type="button" onClick={onManage}>Доступ</button><button type="button" onClick={onDeliverySettings}>Доставка</button></>}{canPartners&&<button type="button" onClick={onPartners}>Боты</button>}<button type="button" aria-expanded={settingsOpen} aria-controls="post-settings-drawer" onClick={()=>setSettingsOpen(true)}><EditorIcon name="settings"/> Настройки поста</button>
+      {button('Сохранить',()=>save(true))}<button className="primary-action" disabled={busy||!!pendingDelivery||(!doc.markdown.trim()&&doc.cover.mode==='none')} onClick={()=>act(check)}>Публикация</button></div>
+      <button type="button" className="mobile-editor-actions editor-head-icon" aria-label="Действия с постом" aria-expanded={!!actionAnchor}
+        onClick={e=>setActionAnchor(actionAnchor?null:e.currentTarget)}><EditorIcon name="more"/></button>
+      {actionAnchor&&<EditorPopover anchor={actionAnchor} label="Действия с постом" onClose={()=>setActionAnchor(null)}>
+        <div className="editor-tool-options">
+          <button type="button" onClick={()=>{setActionAnchor(null);setSettingsOpen(true);}}>Настройки поста</button>
+          <button type="button" disabled={busy} onClick={()=>{setActionAnchor(null);act(()=>save(true));}}>Сохранить</button>
+          <button type="button" disabled={busy||!!pendingDelivery||(!doc.markdown.trim()&&doc.cover.mode==='none')} onClick={()=>{setActionAnchor(null);act(check);}}>Публикация</button>
+          {canManage&&<><button type="button" onClick={()=>{setActionAnchor(null);onManage();}}>Доступ</button><button type="button" onClick={()=>{setActionAnchor(null);onDeliverySettings();}}>Доставка</button></>}
+          {canPartners&&<button type="button" onClick={()=>{setActionAnchor(null);onPartners();}}>Боты</button>}
+        </div>
+      </EditorPopover>}
+    </div>
     {error&&<p role="alert" className="error">{error}</p>}
     {recovery&&<div className="panel" role="alert"><h3>Найдена локальная копия</h3>
       <p>Изменения от {new Date(recovery.at).toLocaleString('ru-RU')}.</p>
@@ -506,7 +535,7 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
       {!editingPublished&&variant!=='base'&&doc.variants[variant]&&button('Использовать основной текст',async()=>{
         const variants={...doc.variants};delete variants[variant];field('variants',variants);setVariant('base');
       })}
-      {footerEnabled&&(doc.hashtags||doc.signature)&&mode==='visual'&&<div className="canvas-footer"><small>Подпись и хэштеги · <button type="button" onClick={()=>setSettingsOpen(true)}>Настроить</button></small><pre>{[doc.hashtags,doc.signature].filter(Boolean).join('\n\n')}</pre></div>}
+      {footerEnabled&&(doc.hashtags||doc.signature)&&mode==='visual'&&<div className="canvas-footer"><small>Подпись и хэштеги · <button type="button" onClick={()=>setSettingsOpen(true)}>Настроить</button></small><pre>{[doc.hashtags,doc.signature].filter(Boolean).join('\n\n')}</pre>{button('Вставить в текст',async()=>insertFooter())}</div>}
       {doc.cover.mode!=='none'&&doc.cover.assetId&&doc.cover.below&&<button type="button" className="canvas-cover" onClick={()=>setSettingsOpen(true)}><img src={apiRoot+'media/'+doc.cover.assetId} alt="Обложка поста"/><span>Изменить обложку</span></button>}
       {doc.buttons.length>0&&<div className="canvas-buttons">{doc.buttons.map((b,i)=><button type="button" key={i} onClick={()=>setSettingsOpen(true)}>{b.text||'Кнопка'} ↗</button>)}</div>}
       </div>}
@@ -527,12 +556,14 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
         }
         <label>Хэштеги<input value={doc.hashtags} onChange={e=>field('hashtags',e.target.value)}/></label>
         <label>Подпись<textarea value={doc.signature} onChange={e=>field('signature',e.target.value)}/></label>
-        <label>Обложка<select value={doc.cover.mode} onChange={e=>field('cover',{mode:e.target.value})}>
+        <label>Обложка<select aria-label="Обложка" value={doc.cover.mode} onChange={e=>field('cover',{...doc.cover,mode:e.target.value,assetId:null,screenshotId:null})}>
           <option value="none">Без обложки</option><option value="upload">Загрузить фото</option><option value="faber">Шаблон Faber Lab</option></select></label>
         {doc.cover.mode!=='none'&&<>
-          <label>{doc.cover.mode==='faber'?'Скриншот для шаблона':'Файл обложки'}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{const f=e.target.files[0];if(f)act(async()=>{
+          <FilePicker key={doc.cover.mode} title={doc.cover.mode==='faber'?'Скриншот для шаблона':'Обложка поста'}
+            action={doc.cover.mode==='faber'?'Выбрать скриншот':'Выбрать фото'} accept="image/png,image/jpeg,image/webp"
+            attached={!!(doc.cover.mode==='faber'?doc.cover.screenshotId:doc.cover.assetId)} onFile={f=>act(async()=>{
             const media=await upload(f);field('cover',doc.cover.mode==='faber'?{...doc.cover,screenshotId:media.id,assetId:null}:{...doc.cover,assetId:media.id});
-          });}}/></label>
+          })}/>
           {doc.cover.mode==='faber'&&<>
             <label>Заголовок обложки<input value={doc.cover.title||''} onChange={e=>field('cover',{...doc.cover,title:e.target.value,assetId:null})}/></label>
             <label>Название инструмента<input value={doc.cover.toolName||''} onChange={e=>field('cover',{...doc.cover,toolName:e.target.value,assetId:null})}/></label>
