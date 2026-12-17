@@ -7,6 +7,7 @@ import { emptyDocument, compileDocument, parseMarkdown, plainBlocks } from '../l
 import { adapters, platformOf, listDestinations } from '../lib/publish-adapters.mjs';
 import { createPost, updatePost, getPost, listPosts, syncSource, syncAllSources, storeMedia, hydrateCover } from '../lib/workspace-posts.mjs';
 import { previewPost, publishPost } from '../lib/publishing.mjs';
+import { operateMessage } from '../lib/workspace-messages.mjs';
 import { requestPostCover, prepareWorkspaceCover } from '../lib/workspace-cover.mjs';
 import { processWorkspaceEvent } from '../lib/workspace-events.mjs';
 import { initializeDot, createTask, claimTask, submitTask, saveReview } from '../lib/dot.mjs';
@@ -49,9 +50,11 @@ test('Workspace imports Dot once, keeps edits, validates revisions and publishes
   const db={query,connect:async()=>({query,release(){}})};
   const original=globalThis.fetch;
   const calls=[];
+  const photoRequests=[];
   process.env.TELEGRAM_BOT_TOKEN='test';
   globalThis.fetch=async(url,options)=>{
     const method=url.split('/').at(-1);calls.push(method);
+    if(['sendPhoto','editMessageMedia'].includes(method))photoRequests.push({method,body:options.body});
     if(method==='getMe')return Response.json({ok:true,result:{id:123}});
     if(method==='getChatMember')return Response.json({ok:true,result:{status:'administrator',can_post_messages:true}});
     return Response.json({ok:true,result:{message_id:42}});
@@ -75,11 +78,27 @@ test('Workspace imports Dot once, keeps edits, validates revisions and publishes
     const img=await sharp({create:{width:50,height:40,channels:3,background:'#ff0000'}}).png().toBuffer();
     const media=await storeMedia(db,img);
     assert.equal((await storeMedia(db,img)).id,media.id);
-    const photo=await createPost(db,{...emptyDocument(),markdown:'Подпись',cover:{mode:'upload',assetId:media.id}});
-    assert.equal((await previewPost(db,photo.id,1,'telegram:-1001')).plan.method,'sendPhoto');
-    const changed=await updatePost(db,photo.id,1,{...photo.document,markdown:'Новая подпись'});
+    const photo=await createPost(db,{...emptyDocument(),target:'telegram:-1001',markdown:'Подпись',
+      cover:{mode:'upload',assetId:media.id,spoiler:true,below:true}});
+    const photoPlan=await previewPost(db,photo.id,1,'telegram:-1001');
+    assert.equal(photoPlan.plan.method,'sendPhoto');
+    await publishPost(db,photo.id,1,photoPlan.target,photoPlan.planHash);
+    assert.equal(photoRequests[0].method,'sendPhoto');
+    assert.ok(photoRequests[0].body.get('photo') instanceof Blob);
+    assert.equal(photoRequests[0].body.get('caption'),'Подпись');
+    assert.equal(photoRequests[0].body.get('has_spoiler'),'true');
+    assert.equal(photoRequests[0].body.get('show_caption_above_media'),'true');
+    const changed=await updatePost(db,photo.id,1,{...photo.document,markdown:'Новая подпись',
+      cover:{...photo.document.cover,spoiler:false}});
     await assert.rejects(updatePost(db,photo.id,1,photo.document));
     assert.equal(changed.revision,2);
+    const {deliveries:[delivery]}=await previewPost(db,photo.id,2,'telegram:-1001');
+    const update=await previewPost(db,photo.id,2,'telegram:-1001',{existingDelivery:delivery.id});
+    await operateMessage(db,photo.id,delivery.id,{action:'update',revision:2,planHash:update.planHash});
+    assert.equal(photoRequests[1].method,'editMessageMedia');
+    const updatedPhoto=JSON.parse(photoRequests[1].body.get('media'));
+    assert.equal(updatedPhoto.caption,'Новая подпись');
+    assert.equal(updatedPhoto.has_spoiler,undefined);
     const id=await createTask(db,'00000000-0000-4000-8000-000000000001',{});
     const claim=await claimTask(db,id,'dot');
     const result={tool_name:'Tool',title:'Тест',paragraphs:['Первый абзац'],source_url:'https://example.com/news',

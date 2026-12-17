@@ -29,7 +29,9 @@ await page.route('**/api/**',async route=>{
     rows.set(id,row);return reply({row},201);
   }
   const id=/\/posts\/([^/]+)/.exec(path)?.[1],row=rows.get(id);
-  if(path.endsWith('/preview')&&row)return reply({revision:row.revision,target:'telegram:-1001',planHash:'test',plan:{method:'sendRichMessage',text:'',errors:[],warnings:[]},deliveries:[]});
+  if(path.endsWith('/preview')&&row)return reply({revision:row.revision,target:'telegram:-1001',planHash:'test',
+    plan:{method:'sendRichMessage',blocks:[{type:'paragraph',text:{type:'bold',text:'Текст сохранённой версии'}}],
+      buttons:[],errors:[],warnings:[]},deliveries:[]});
   if(path.endsWith('/publish')){publishes++;return reply({delivery_id:'delivery-1'});}
   if(path.includes('/deliveries/'))return reply({row:{id:'delivery-1',target:'telegram:-1001',status:'sent',external_id:'42'}});
   if(row&&req.method()==='PATCH'){
@@ -184,7 +186,15 @@ try{
     await page.getByLabel('Устройство Telegram').selectOption(profile);await page.locator('.post-preview').screenshot();
   }
   await page.getByRole('button',{name:'Публикация',exact:true}).click();
-  await page.getByRole('button',{name:'Подтвердить публикацию'}).click();
+  const review=page.getByRole('dialog',{name:'Проверка публикации'});
+  await review.locator('.tg-bubble strong').getByText('Текст сохранённой версии').waitFor();
+  await review.getByRole('button',{name:'Запланировать'}).click();
+  const schedule=page.getByRole('dialog',{name:'Расписание публикации'});
+  await schedule.waitFor();
+  await page.keyboard.press('Escape');
+  await schedule.waitFor({state:'hidden'});
+  await review.waitFor();
+  await review.getByRole('button',{name:'Подтвердить публикацию'}).click();
   await page.getByText('Опубликовано',{exact:true}).first().waitFor();assert.equal(publishes,1);
   assert.match([...rows.values()][0].document.markdown,/Новая версия/);assert.deepEqual(errors,[]);
   await page.getByRole('button',{name:'К списку постов'}).click();

@@ -11,6 +11,10 @@ const profiles = {
   apple:{label:'iPhone и Mac',font:'-apple-system, BlinkMacSystemFont, Arial, sans-serif',size:17,width:390},
   mac:{label:'Mac · широкий',font:'-apple-system, BlinkMacSystemFont, Arial, sans-serif',size:17,width:560}
 };
+const methodLabels = {
+  sendMessage:'Текстовое сообщение', sendPhoto:'Фото с подписью',
+  sendMediaGroup:'Альбом', sendRichMessage:'Rich Message'
+};
 function Inline({value}) {
   if (typeof value === 'string') return value;
   if (Array.isArray(value)) return value.map((v,i)=><Inline key={i} value={v}/>);
@@ -38,12 +42,27 @@ function MathView({expression}) {
   let html;try{html=katex.renderToString(expression||'',{throwOnError:true,trust:false});}catch{return <code>{expression}</code>;}
   return <span dangerouslySetInnerHTML={{__html:html}}/>;
 }
+function SpoilerMedia({hidden,children}) {
+  const [revealed,setRevealed]=useState(false);
+  if(!hidden)return children;
+  return <div className="tg-media-spoiler">
+    <div className={revealed?'':'tg-media-concealed'} inert={!revealed}>{children}</div>
+    {!revealed&&<button type="button" onClick={()=>setRevealed(true)}>Показать медиа</button>}
+  </div>;
+}
 function Block({block:b}) {
   const mediaUrl=b.assetId?'/api/workspace/v1/media/'+b.assetId:null;
   const caption=b.caption?.text??b.caption;
   const cap=caption?<div className="tg-caption"><Inline value={caption}/>{b.caption?.credit&&<Inline value={b.caption.credit}/>}</div>:null;
-  if (b.type==='photo') return mediaUrl?<figure><img className="tg-inline-photo" src={mediaUrl} alt={b.alt||''}/>{cap}</figure>:null;
-  if (['video','animation'].includes(b.type))return mediaUrl?<figure><video controls={b.type==='video'} autoPlay={b.type==='animation'} muted={b.type==='animation'} loop={b.type==='animation'} src={mediaUrl}/>{cap}</figure>:null;
+  if (b.type==='photo') return mediaUrl?<figure>
+    <SpoilerMedia key={mediaUrl} hidden={b.photo?.has_spoiler}><img className="tg-inline-photo" src={mediaUrl} alt={b.alt||''}/></SpoilerMedia>
+    {cap}
+  </figure>:null;
+  if (['video','animation'].includes(b.type))return mediaUrl?<figure>
+    <SpoilerMedia key={mediaUrl} hidden={b[b.type]?.has_spoiler}>
+      <video controls={b.type==='video'} autoPlay={b.type==='animation'} muted={b.type==='animation'} loop={b.type==='animation'} src={mediaUrl}/>
+    </SpoilerMedia>{cap}
+  </figure>:null;
   if (b.type==='audio')return mediaUrl?<figure>{b.audioCoverId&&<img className="audio-cover-thumb" src={'/api/workspace/v1/media/'+b.audioCoverId} alt="Обложка аудио"/>}<audio controls src={mediaUrl}/>{cap}</figure>:null;
   if (b.type==='document')return mediaUrl?<figure><a href={mediaUrl} download>▤ Файл</a>{cap}</figure>:null;
   if (b.type==='heading') return <div className={'tg-heading h'+b.size}><Inline value={b.text}/></div>;
@@ -69,7 +88,7 @@ function Block({block:b}) {
   if (b.type==='table') return <div className="tg-table"><table><tbody>{b.cells.map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j} style={{textAlign:c.align}}>{c.is_header?<strong><Inline value={c.text}/></strong>:<Inline value={c.text}/>}</td>)}</tr>)}</tbody></table>{b.caption&&<Inline value={b.caption}/>}</div>;
   return null;
 }
-export default function PostPreview({document:doc,target,channelLabel}) {
+export default function PostPreview({document:doc,target,channelLabel,publicationPlan,showFeed=false}) {
   const plain=!!target&&!target.startsWith('telegram:')&&target!=='telegram';
   const [profile,setProfile]=useState('desktop'),[dark,setDark]=useState(true);
   const scene=useRef(null),device=useRef(null);
@@ -80,16 +99,34 @@ export default function PostPreview({document:doc,target,channelLabel}) {
   useEffect(()=>{
     if(!scene.current||!device.current)return;
     const observer=new ResizeObserver(()=>{
-      if(scene.current&&device.current)setDimensions({available:scene.current.clientWidth-36,height:device.current.offsetHeight});
+      if(scene.current&&device.current){
+        const style=getComputedStyle(scene.current);
+        const available=scene.current.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+        setDimensions({available,height:device.current.offsetHeight});
+      }
     });
     observer.observe(scene.current);observer.observe(device.current);
     return ()=>observer.disconnect();
   },[plain]);
-  const compiled=useMemo(()=>{try{return {plan:compileDocument(plain?{...doc,cover:{mode:'none'},buttons:[]}:doc,target)}}catch(e){return {error:e.message}}},[doc,target,plain]);
+  const compiled=useMemo(()=>{
+    if(publicationPlan)return {plan:publicationPlan};
+    try {return {plan:compileDocument(plain?{...doc,cover:{mode:'none'},buttons:[]}:doc,target)};}
+    catch(e){return {error:e.message};}
+  },[doc,target,plain,publicationPlan]);
   const p=profiles[profile], plan=compiled.plan, scale=Math.min(1,Math.max(0.1,dimensions.available/p.width));
-  if(plain)return <section className="post-preview"><div className="preview-controls"><strong>Предпросмотр · {channelLabel||target}</strong></div>
-    <div className="panel"><pre style={{whiteSpace:'pre-wrap'}}>{plan?plainBlocks(plan.blocks):compiled.error}</pre>
-      <small>{plan?[...plainBlocks(plan.blocks)].length:0} символов</small></div></section>;
+  if(plain){
+    const text=publicationPlan?.text??(plan?plainBlocks(plan.blocks):'');
+    return <section className="post-preview"><div className="preview-controls"><strong>Предпросмотр · {channelLabel||target}</strong></div>
+      <div className="panel"><pre>{compiled.error||text}</pre><small>{[...text].length} символов</small></div></section>;
+  }
+  const channel=channelLabel||'Faber Lab';
+  const coverId=plan?.method==='sendPhoto'&&(publicationPlan?plan.coverId:doc.cover.assetId);
+  const coverBelow=publicationPlan?plan.coverBelow:doc.cover.below;
+  const coverSpoiler=publicationPlan?plan.coverSpoiler:doc.cover.spoiler;
+  const cover=coverId?<SpoilerMedia key={coverId} hidden={coverSpoiler}>
+    <img className="tg-cover" src={'/api/workspace/v1/media/'+coverId} alt="Обложка"/>
+  </SpoilerMedia>:null;
+  const buttons=plan?.method==='sendMediaGroup'?[]:(publicationPlan?.buttons??doc.buttons);
   return <section className="post-preview">
     <div className="preview-controls"><strong>Предпросмотр</strong>
       <select aria-label="Устройство Telegram" value={profile} onChange={e=>{setProfile(e.target.value);try{localStorage.setItem('faber-preview-profile',e.target.value);}catch{}}}>
@@ -100,15 +137,17 @@ export default function PostPreview({document:doc,target,channelLabel}) {
     <div ref={scene} className={'tg-scene '+(dark?'dark':'light')}>
       <div className="tg-scale" style={{width:p.width*scale,height:dimensions.height?dimensions.height*scale:'auto'}}>
       <div ref={device} className="tg-device" style={{width:p.width,fontFamily:p.font,fontSize:p.size,transform:'scale('+scale+')',transformOrigin:'top left'}}>
-      <div className="tg-channel"><span className="tg-avatar">F</span><div><b>{channelLabel||'Faber Lab'}</b><small>канал</small></div></div>
+      <div className="tg-channel"><span className="tg-avatar" aria-hidden="true">{Array.from(channel)[0]?.toUpperCase()}</span>
+        <div><b>{channel}</b><small>{showFeed?'Пример ленты канала':'канал'}</small></div></div>
+      {showFeed&&<div className="tg-feed-date">Сегодня</div>}
       {compiled.error?<p role="alert">{compiled.error}</p>:<div className="tg-bubble">
-        {doc.cover.mode!=='none'&&doc.cover.assetId&&!doc.cover.below&&<img className="tg-cover" src={'/api/workspace/v1/media/'+doc.cover.assetId} alt="Обложка"/>}
-        {plan.blocks.filter(b=>!(b.type==='photo'&&b.assetId===doc.cover.assetId)).map((b,i)=><Block key={i} block={b}/>)}
-        {doc.cover.mode!=='none'&&doc.cover.assetId&&doc.cover.below&&<img className="tg-cover" src={'/api/workspace/v1/media/'+doc.cover.assetId} alt="Обложка"/>}
-        <small className="tg-time">12:34 ✓✓</small>
+        {!coverBelow&&cover}
+        {(plan.blocks||[]).map((b,i)=><Block key={i} block={b}/>)}
+        {coverBelow&&cover}
+        <small className="tg-time">12:34</small>
       </div>}
-      {doc.buttons.length>0&&<div className="tg-buttons">{[...new Set(doc.buttons.map(b=>b.row))].sort((a,b)=>a-b).map(r=><div key={r}>{doc.buttons.filter(b=>b.row===r).map((b,i)=><span key={i}>{b.text||'Кнопка'} ↗</span>)}</div>)}</div>}
+      {buttons.length>0&&<div className="tg-buttons">{[...new Set(buttons.map(b=>b.row))].sort((a,b)=>a-b).map(r=><div key={r}>{buttons.filter(b=>b.row===r).map((b,i)=><span key={i}>{b.text||'Кнопка'} ↗</span>)}</div>)}</div>}
     </div></div></div>
-    {plan&&<small>{plan.method==='sendRichMessage'?'Rich Message':plan.method==='sendPhoto'?'Фото с подписью':'Текстовое сообщение'} · Вид может отличаться в приложении Telegram.</small>}
+    {plan&&<small>{methodLabels[plan.method]} · Вид может отличаться в приложении Telegram.</small>}
   </section>;
 }

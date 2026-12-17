@@ -67,6 +67,19 @@
 .workspace-editor-shell .library-filters button { background: var(--ws-raised, #1c1f1d); }
 .workspace-editor-shell .library-card span { color: var(--ws-muted, #a4a9a1); }
 .workspace-editor-shell .post-preview { position: static; }
+.workspace-editor-shell .publication-review { max-width: 720px; }
+.workspace-editor-shell .publication-review .post-preview { min-height: 0; margin: 12px 0; }
+.tg-feed-date {
+  display: table; margin: 0 auto 10px; padding: 3px 10px; border-radius: 20px;
+  background: #0005; color: #fff; font-size: .85em;
+}
+.tg-media-spoiler { position: relative; overflow: hidden; border-radius: 8px; }
+.tg-media-concealed { filter: blur(16px); }
+.dot-board .tg-media-spoiler > button {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+  margin: 0; background: #151718; color: white; white-space: nowrap;
+}
+.dot-board .tg-media-spoiler > button:hover { transform: translate(-50%,-50%); }
 .workspace-editor-shell .post-drawer-head { position: static; }
 .post-list-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .post-list-actions button { margin: 0; }

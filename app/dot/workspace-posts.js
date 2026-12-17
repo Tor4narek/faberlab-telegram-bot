@@ -170,10 +170,20 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
   const callbacks=useRef({onCreated,onBack});callbacks.current={onCreated,onBack};
   const timer=useRef(null);
   useEffect(()=>{
-    const key=e=>{if(e.key==='Escape')setSettingsOpen(false);};
+    const key=e=>{if(e.key==='Escape'&&!e.defaultPrevented)setSettingsOpen(false);};
     window.addEventListener('keydown',key);
     return ()=>window.removeEventListener('keydown',key);
   },[]);
+  useEffect(()=>{
+    if(!preview&&!scheduleForm)return;
+    const close=e=>{
+      if(e.key!=='Escape'||e.defaultPrevented)return;
+      if(scheduleForm){setScheduleForm(null);setScheduleEdit(null);}
+      else setPreview(null);
+    };
+    window.addEventListener('keydown',close);
+    return ()=>window.removeEventListener('keydown',close);
+  },[preview,scheduleForm]);
   useEffect(()=>{
     if(!settingsOpen)return;
     const previous=document.activeElement,drawer=document.getElementById('post-settings-drawer');
@@ -462,7 +472,7 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
         </div>
       </EditorPopover>}
     </div>
-    {error&&<p role="alert" className="error">{error}</p>}
+    {error&&!preview&&!scheduleForm&&<p role="alert" className="error">{error}</p>}
     {recovery&&<div className="panel" role="alert"><h3>Найдена локальная копия</h3>
       <p>Изменения от {new Date(recovery.at).toLocaleString('ru-RU')}.</p>
       <button onClick={()=>{
@@ -539,7 +549,7 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
       {doc.cover.mode!=='none'&&doc.cover.assetId&&doc.cover.below&&<button type="button" className="canvas-cover" onClick={()=>setSettingsOpen(true)}><img src={apiRoot+'media/'+doc.cover.assetId} alt="Обложка поста"/><span>Изменить обложку</span></button>}
       {doc.buttons.length>0&&<div className="canvas-buttons">{doc.buttons.map((b,i)=><button type="button" key={i} onClick={()=>setSettingsOpen(true)}>{b.text||'Кнопка'} ↗</button>)}</div>}
       </div>}
-      {canvasView==='preview'&&<PostPreview document={doc} target={editingPublished?doc.target:variant==='base'?doc.target:variant} channelLabel={destinations.find(d=>d.id===doc.target)?.label}/>}
+      {canvasView==='preview'&&!preview&&<PostPreview document={doc} target={editingPublished?doc.target:variant==='base'?doc.target:variant} channelLabel={destinations.find(d=>d.id===doc.target)?.label}/>}
     </div></div>
     </main>
     <div className={'post-drawer-layer '+(settingsOpen?'is-open':'')} aria-hidden={!settingsOpen} inert={!settingsOpen}>
@@ -586,10 +596,14 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
         <button onClick={()=>field('buttons',[...doc.buttons,{text:'Кнопка',url:'https://',row:doc.buttons.length}])}>＋ Кнопка</button>
         {['silent','protect','linkPreview'].map(k=><label className="check" key={k}><input type="checkbox" checked={!!doc.options[k]} onChange={e=>field('options',{...doc.options,[k]:e.target.checked})}/>{k==='silent'?'Без звука':k==='protect'?'Защитить от пересылки':'Карточка ссылки'}</label>)}
       </div></aside></div>
-    {preview&&<div role="dialog" aria-modal="true" className="publish-dialog"><div className="panel"><h3>Проверка публикации</h3>
-      <p>{destinations.find(d=>d.id===preview.target)?.label||preview.target} · {preview.plan.method}</p>
-      <pre>{preview.plan.text||preview.markdown}</pre>
-      {[...preview.plan.errors,...preview.plan.warnings].map((w,i)=><p key={i}>{w}</p>)}
+    {preview&&<div role="dialog" aria-modal="true" aria-label="Проверка публикации" className="publish-dialog"><div className="panel publication-review">
+      <h3>Проверка публикации</h3>
+      <PostPreview document={doc} target={preview.target}
+        channelLabel={destinations.find(d=>d.id===preview.target)?.label||preview.target}
+        publicationPlan={preview.plan} showFeed/>
+      {preview.plan.errors.map((message,index)=><p className="error" key={index}>{message}</p>)}
+      {preview.plan.warnings.map((message,index)=><p className="help" key={index}>{message}</p>)}
+      {error&&!scheduleForm&&<p role="alert" className="error">{error}</p>}
       {(preview.deliveries||[]).map(d=><div className="connection" key={d.id}>
         <small>{d.target} · {d.status==='sent'?'Опубликовано':d.status==='unknown'?'Нужна проверка':d.status==='sending'?'Отправляется':'Отклонено'}</small>
         {d.external_id&&<p>ID {d.external_id}</p>}
@@ -606,11 +620,12 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
       {!preview.existingDelivery&&<button disabled={busy||!!preview.plan.errors.length} onClick={()=>openSchedule()}>Запланировать</button>}
       <button disabled={busy||!!preview.plan.errors.length} onClick={()=>act(publish)}>{preview.existingDelivery?'Обновить публикацию':'Подтвердить публикацию'}</button>
     </div></div>}
-    {scheduleForm&&<div role="dialog" aria-modal="true" className="publish-dialog"><div className="panel">
+    {scheduleForm&&<div role="dialog" aria-modal="true" aria-label="Расписание публикации" className="publish-dialog"><div className="panel">
       <h3>{scheduleEdit?'Перенести публикацию':'Запланировать публикацию'}</h3>
       <label>Дата и время<input type="datetime-local" value={scheduleForm.date} onChange={e=>setScheduleForm({...scheduleForm,date:e.target.value})}/></label>
       <label>Часовой пояс<input value={scheduleForm.zone} onChange={e=>setScheduleForm({...scheduleForm,zone:e.target.value})}/></label>
       <p>Будет отправлена сохранённая версия {state.current.revision}.</p>
+      {error&&<p role="alert" className="error">{error}</p>}
       {button('Сохранить расписание',saveSchedule)} <button onClick={()=>{setScheduleForm(null);setScheduleEdit(null);}}>Отмена</button>
     </div></div>}
     {accessPanel}
