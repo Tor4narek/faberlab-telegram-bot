@@ -53,6 +53,16 @@ test('Document metadata survives Markdown and stays out of Telegram payloads',()
   const [wire]=telegramRichBlocks([block],()=> 'attach://document');
   assert.deepEqual(wire,{type:'document',document:{type:'document',media:'attach://document'}});
 });
+test('Publication plan attributes album limits and shared attachments to their source blocks',()=>{
+  const first={...createBlock('photo'),assetId:asset};
+  const second={...createBlock('photo'),assetId:asset};
+  const gallery={...createBlock('gallery'),children:[first]};
+  const blockDocument={version:2,blocks:[gallery,second]};
+  const plan=compileDocument({...emptyDocument(),blockDocument});
+  assert.deepEqual(plan.assetBlocks[asset],[first.id,second.id]);
+  assert.ok(plan.blockErrors.some(issue=>issue.blockId===gallery.id&&/2–10/.test(issue.message)));
+  assert.ok(plan.blockErrors.some(issue=>issue.blockId===gallery.id&&/отдельным альбомом/.test(issue.message)));
+});
 test('Reject unsafe or malformed documents and report dangling references',()=>{
   assert.throws(()=>importMarkdown('<script>alert(1)</script>'));
   assert.throws(()=>importMarkdown('[bad](javascript:alert(1))'));

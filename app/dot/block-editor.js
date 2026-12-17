@@ -65,7 +65,8 @@ function TableBlock({block:b,change,editToken,caption}) {
     {caption}
   </div>;
 }
-export default function BlockEditor({blockDocument,markdown,onChange,upload,onSettings,workspaceId,canConvert=false,disabled=false}) {
+export default function BlockEditor({blockDocument,markdown,onChange,upload,onSettings,workspaceId,
+  canConvert=false,disabled=false,blockIssues=[],focusedBlock=null}) {
   const initial=useMemo(()=>{
     if(blockDocument)return numberFootnotes(blockDocument);
     try {const d=importMarkdown(markdown||'');if(!d.blocks.length)d.blocks.push(createBlock('paragraph'));return d;}
@@ -90,6 +91,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
   const mounted=useRef(false);
   const root=useRef(null),search=useRef(null),markdownInput=useRef(null),current=useRef(doc),history=useRef({undo:[],redo:[],last:0,group:''});
   const focusAfter=useRef(null),fileInput=useRef(null),uploadKind=useRef('media'),activeInput=useRef(null);
+  const completedFocus=useRef(null);
   const insideGroup=menu?.position==='inside'&&mediaGroups.includes(locations(doc.blocks).find(x=>x.b.id===menu.id)?.b.type);
   const matches=catalog.filter(x=>(!insideGroup||['photo','video'].includes(x.key))&&x.label.toLowerCase().includes(query.toLowerCase()));
   const canEdit=!disabled&&!initial.importError;
@@ -118,6 +120,20 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     focusAfter.current=null;
   },[doc]);
   useEffect(()=>{if(menu){search.current?.focus();setChoice(0);}},[menu]);
+  useEffect(()=>{
+    if(!focusedBlock){completedFocus.current=null;return;}
+    if(completedFocus.current===focusedBlock)return;
+    const hidden=locations(current.current.blocks).filter(({b})=>b.type==='details'&&collapsed[b.id]&&contains(b,focusedBlock)&&b.id!==focusedBlock);
+    if(hidden.length){
+      setCollapsed(previous=>({...previous,...Object.fromEntries(hidden.map(({b})=>[b.id,false]))}));
+      return;
+    }
+    const element=root.current?.querySelector(`[data-block-id="${CSS.escape(focusedBlock)}"]`);
+    if(!element)return;
+    completedFocus.current=focusedBlock;
+    element.focus({preventScroll:true});
+    element.scrollIntoView({block:'center'});
+  },[focusedBlock,collapsed]);
   useEffect(()=>{
     mounted.current=true;
     const uploads=controllers.current;
@@ -580,7 +596,10 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     return <small>Раздел</small>;
   }
   function renderBlock(b,parent=null) {
-    return <div key={b.id} data-block-id={b.id} className={'editor-block '+(active===b.id?'selected':'')+(drag===b.id?' dragging':'')}
+    const issues=blockIssues.filter(issue=>issue.blockId===b.id),issueId='publication-errors-'+b.id;
+    const classes=['editor-block',active===b.id&&'selected',drag===b.id&&'dragging',issues.length&&'has-publication-issue'].filter(Boolean).join(' ');
+    return <div key={b.id} data-block-id={b.id} className={classes} tabIndex={issues.length?-1:undefined}
+      aria-describedby={issues.length?issueId:undefined}
       onFocus={e=>{e.stopPropagation();setActive(b.id);}} onDragOver={e=>{if(e.dataTransfer.types.includes('application/x-faber-block'))e.preventDefault();}}
       onDrop={e=>dropAt(e,b.id)}>
       <div className="block-handle" onMouseDown={e=>e.preventDefault()}>
@@ -594,6 +613,9 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
           {[['up','Вверх'],['down','Вниз'],['copy','Дублировать'],['delete','Удалить']].map(([a,l])=><button key={a} onClick={e=>{e.currentTarget.closest('details').open=false;operate(b.id,a);}}>{l}</button>)}
         </div></details>
       </div>
+      {issues.length>0&&<ul className="block-issues" id={issueId}>
+        {issues.map(({message})=><li key={message}>{message}</li>)}
+      </ul>}
       {renderBody(b)}
     </div>;
   }

@@ -99,6 +99,11 @@ test('Workspace imports Dot once, keeps edits, validates revisions and publishes
     const updatedPhoto=JSON.parse(photoRequests[1].body.get('media'));
     assert.equal(updatedPhoto.caption,'Новая подпись');
     assert.equal(updatedPhoto.has_spoiler,undefined);
+    const missing={id:crypto.randomUUID(),type:'document',assetId:crypto.randomUUID(),caption:''};
+    const absent=await createPost(db,{...emptyDocument(),blockDocument:{version:2,blocks:[missing]}});
+    const missingPlan=await previewPost(db,absent.id,1,'telegram:-1001');
+    assert.ok(missingPlan.plan.blockErrors.some(issue=>issue.blockId===missing.id&&/Файл не найден/.test(issue.message)));
+    assert.ok(!JSON.stringify(missingPlan.plan.errors).includes(missing.assetId));
     const id=await createTask(db,'00000000-0000-4000-8000-000000000001',{});
     const claim=await claimTask(db,id,'dot');
     const result={tool_name:'Tool',title:'Тест',paragraphs:['Первый абзац'],source_url:'https://example.com/news',

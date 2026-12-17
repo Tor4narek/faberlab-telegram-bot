@@ -69,6 +69,8 @@
 .workspace-editor-shell .post-preview { position: static; }
 .workspace-editor-shell .publication-review { max-width: 720px; }
 .workspace-editor-shell .publication-review .post-preview { min-height: 0; margin: 12px 0; }
+.publication-issue { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; }
+.dot-board .publication-issue button { margin: 0; padding: 5px 9px; font-size: 13px; }
 .tg-feed-date {
   display: table; margin: 0 auto 10px; padding: 3px 10px; border-radius: 20px;
   background: #0005; color: #fff; font-size: .85em;

@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { catalog } from '../lib/post-blocks.mjs';
+import { compileDocument } from '../lib/post-document.mjs';
 
 const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH||'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true,args:['--no-sandbox']});
 const page=await browser.newPage({viewport:{width:1600,height:1000}});
-const rows=new Map(),errors=[];let conflictNext=false,publishes=0;
+const rows=new Map(),errors=[];let conflictNext=false,publishes=0,validatePreview=false;
 const screenshots=process.env.LAYOUT_SCREENSHOTS;
 if(screenshots)await mkdir(screenshots,{recursive:true});
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII=','base64');
@@ -29,6 +30,10 @@ await page.route('**/api/**',async route=>{
     rows.set(id,row);return reply({row},201);
   }
   const id=/\/posts\/([^/]+)/.exec(path)?.[1],row=rows.get(id);
+  if(path.endsWith('/preview')&&row&&validatePreview){
+    const target=req.postDataJSON().target;
+    return reply({revision:row.revision,target,planHash:'test',plan:compileDocument(row.document,target),deliveries:[]});
+  }
   if(path.endsWith('/preview')&&row)return reply({revision:row.revision,target:'telegram:-1001',planHash:'test',
     plan:{method:'sendRichMessage',blocks:[{type:'paragraph',text:{type:'bold',text:'Текст сохранённой версии'}}],
       buttons:[],errors:[],warnings:[]},deliveries:[]});
@@ -232,6 +237,32 @@ try{
   await document.waitFor();
   assert.equal(await document.getAttribute('download'),'sample.png');
   assert.match(await document.innerText(),/68 Б/);
+  await variants.selectOption('telegram:-1001');
+  await page.getByRole('button',{name:/Блоки/}).click();
+  await command('Сворачиваемый блок').click();
+  const inside=page.locator('.block-container.details .block-nested [data-inline-editor]');
+  await inside.fill('Абзац внутри блока');
+  await page.getByRole('toolbar').getByRole('button',{name:'По центру'}).click();
+  const blockId=await inside.evaluate(el=>el.closest('[data-block-id]').dataset.blockId);
+  await page.getByRole('button',{name:'Свернуть в редакторе'}).click();
+  await inside.waitFor({state:'hidden'});
+  validatePreview=true;
+  await page.getByRole('button',{name:'Публикация',exact:true}).click();
+  await review.getByRole('button',{name:'Перейти к блоку'}).waitFor();
+  assert.ok(await review.getByRole('button',{name:'Подтвердить публикацию'}).isDisabled());
+  await review.getByRole('button',{name:'Перейти к блоку'}).click();
+  await review.waitFor({state:'hidden'});
+  const focused=page.locator(`[data-block-id="${blockId}"].has-publication-issue`);
+  await focused.waitFor();
+  assert.equal(await focused.evaluate(el=>document.activeElement===el),true);
+  assert.match(await focused.innerText(),/Выберите выравнивание слева/);
+  await page.getByRole('toolbar').getByRole('button',{name:'Слева'}).click();
+  await focused.waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'Публикация',exact:true}).click();
+  await review.getByRole('button',{name:'Подтвердить публикацию'}).waitFor();
+  assert.equal(await review.getByRole('button',{name:'Подтвердить публикацию'}).isEnabled(),true);
+  assert.equal(publishes,1);
+  assert.deepEqual(errors,[]);
   console.log('Каталог, вложенные блоки, Markdown, конфликт, предпросмотр и публикация проверены');
 }catch(e){await page.screenshot({path:'workspace-editor-failure.png',fullPage:true});console.error((await page.locator('body').innerText()).slice(0,3000),errors);throw e;}
 finally{await browser.close();}

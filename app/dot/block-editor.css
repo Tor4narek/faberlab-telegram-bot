@@ -43,6 +43,8 @@
 }
 .editor-block { position: relative; min-width: 0; padding: 4px 0; margin: 4px 0; border-radius: 5px; }
 .editor-block.selected { outline: 1px solid #a0db0d35; outline-offset: 3px; }
+.editor-block.has-publication-issue { outline: 1px solid #ff88a8; outline-offset: 4px; }
+.block-issues { margin: 4px 0 8px; padding-left: 18px; color: #ff9ab7; font-size: 13px; }
 .block-handle {
   position: absolute; right: 100%; top: 3px; display: flex; align-items: center;
   color: var(--ws-muted); opacity: 0; white-space: nowrap;

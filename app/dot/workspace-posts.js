@@ -148,6 +148,8 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
   const [recovery,setRecovery]=useState(null);
   const [conflict,setConflict]=useState(null),[otherTarget,setOtherTarget]=useState(''),[viewTarget,setViewTarget]=useState('');
   const [pendingDelivery,setPendingDelivery]=useState(null);
+  const [blockIssues,setBlockIssues]=useState([]);
+  const [blockFocus,setBlockFocus]=useState(null);
   const [settingsOpen,setSettingsOpen]=useState(false);
   const [actionAnchor,setActionAnchor]=useState(null);
   const [canvasView,setCanvasView]=useState('edit');
@@ -248,6 +250,7 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
   function change(next) {
     if(!next.target&&destinations.length)next={...next,target:destinations[0].id};
     state.current.doc=next;setDoc(next);setPreview(null);setSaveState('Изменено');
+    setBlockIssues([]);setBlockFocus(null);
     persistLocal(next);
     clearTimeout(timer.current);if(!state.current.conflict)timer.current=setTimeout(()=>save().catch(()=>{}),800);
   }
@@ -343,6 +346,7 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
   function chooseVariant(value){
     if(mode==='source'&&!applySource())return;
     setVariant(value);setPreview(null);
+    setBlockIssues([]);setBlockFocus(null);
     if(mode==='source')loadSource(value);
     if(value==='base')return;
     const destination=destinations.find(d=>d.id===value)||destinations.find(d=>d.platform===value);
@@ -400,7 +404,19 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
     if(!target)throw Error('Выберите канал публикации');
     const existing=deliveries.find(d=>d.target===target&&d.status==='sent'&&!d.deleted_at);
     const view=await request('posts/'+saved.id+'/preview','POST',{revision:saved.revision,target,existingDelivery:existing?.id});
+    setBlockIssues([]);setBlockFocus(null);
     setPreview({...view,existingDelivery:existing?.id});
+  }
+  function openBlockIssue(blockId){
+    const target=preview.target,document=state.current.doc;
+    const platform=target.split(':')[0];
+    const version=document.variants[target]?target:document.variants[platform]?platform:'base';
+    setBlockIssues(preview.plan.blockErrors||[]);
+    setBlockFocus(blockId);
+    setVariant(version);
+    setMode('visual');
+    setCanvasView('edit');
+    setPreview(null);
   }
   async function publish(){
     if(!preview)return;
@@ -571,7 +587,8 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
       {mode==='visual'?<RichEditor key={variant+':'+editorVersion} markdown={markdown}
         blockDocument={activeBody.blockDocument}
         onChange={setBlocks} upload={upload} workspaceId={destinations.find(d=>d.id===doc.target)?.workspaceId||null}
-        canConvert={canManage||canPartners} onSettings={()=>setSettingsOpen(true)}/>:
+        canConvert={canManage||canPartners} onSettings={()=>setSettingsOpen(true)}
+        blockIssues={blockIssues} focusedBlock={blockFocus}/>:
         <><textarea className="markdown-source" aria-label="Markdown" value={sourceDraft} onChange={e=>{
           sourceState.current={dirty:true,text:e.target.value,variant};setSourceDraft(e.target.value);setSourceDirty(true);setSaveState('Изменено');persistLocal();
           clearTimeout(timer.current);if(!state.current.conflict)timer.current=setTimeout(()=>save().catch(()=>{}),800);
@@ -641,7 +658,12 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
       <PostPreview document={doc} target={preview.target}
         channelLabel={destinations.find(d=>d.id===preview.target)?.label||preview.target}
         publicationPlan={preview.plan} showFeed/>
-      {preview.plan.errors.map((message,index)=><p className="error" key={index}>{message}</p>)}
+      {(preview.plan.blockErrors||[]).map(({blockId,message})=><div className="error publication-issue" key={blockId+':'+message}>
+        <span>{message}</span>
+        <button type="button" onClick={()=>openBlockIssue(blockId)}>Перейти к блоку</button>
+      </div>)}
+      {preview.plan.errors.filter(message=>!preview.plan.blockErrors?.some(issue=>issue.message===message))
+        .map((message,index)=><p className="error" key={index}>{message}</p>)}
       {preview.plan.warnings.map((message,index)=><p className="help" key={index}>{message}</p>)}
       {error&&!scheduleForm&&<p role="alert" className="error">{error}</p>}
       {(preview.deliveries||[]).map(d=><div className="connection" key={d.id}>
