@@ -117,19 +117,25 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
   useEffect(()=>{if(menu){search.current?.focus();setChoice(0);}},[menu]);
   function rememberSelection(){
     const s=window.getSelection();
-    if(s?.rangeCount&&root.current?.contains(s.anchorNode))savedRange.current=s.getRangeAt(0).cloneRange();
+    const el=(s?.anchorNode?.nodeType===1?s.anchorNode:s?.anchorNode?.parentElement)?.closest('[data-inline-editor]');
+    if(s?.rangeCount&&el&&root.current?.contains(el)&&el.contains(s.focusNode))savedRange.current=s.getRangeAt(0).cloneRange();
   }
   function restoreSelection(){
     const s=window.getSelection(),r=savedRange.current;
     if(r&&root.current?.contains(r.startContainer)){
       const el=(r.startContainer.nodeType===1?r.startContainer:r.startContainer.parentElement)?.closest('[data-inline-editor]');
-      el?.focus();s.removeAllRanges();s.addRange(r);return;
+      if(el?.contains(r.endContainer)&&el.closest('[data-block-id]')?.dataset.blockId===active){
+        el.focus();s.removeAllRanges();s.addRange(r);return true;
+      }
     }
-    const el=root.current?.querySelector('[data-block-id="'+active+'"] [data-inline-editor]');
-    if(el){el.focus();const range=document.createRange();range.selectNodeContents(el);range.collapse(false);s.removeAllRanges();s.addRange(range);}
+    const block=locations(current.current.blocks).find(x=>x.b.id===active)?.b;
+    const el=block&&['paragraph','heading','footer','pullquote'].includes(block.type)
+      ?root.current?.querySelector('[data-block-id="'+active+'"] [data-inline-editor]'):null;
+    if(el){el.focus();const range=document.createRange();range.selectNodeContents(el);range.collapse(false);s.removeAllRanges();s.addRange(range);return true;}
+    return false;
   }
   function openMenu(where={id:active,position:'after'}){rememberSelection();setQuery('');setChoice(0);setMenu(where);setFloating(null);}
-  function cancelMenu(){const slash=menu?.slash;setMenu(null);if(slash){restoreSelection();inlineCommand('insert','/');}}
+  function cancelMenu(){const slash=menu?.slash;setMenu(null);if(slash&&restoreSelection())inlineCommand('insert','/');}
   function insert(key,where=menu||{id:active,position:'after'}) {
     if(['inlineButton','section','datetime','footnote'].includes(key)){
       setMenu(null);openToken(key);return;
@@ -333,7 +339,10 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
         if(typeof token==='string')el.replaceWith(document.createTextNode(token));
         else {el.dataset.faberInline=JSON.stringify(token);el.textContent=plainInline(token)||token.button?.text||'Вставка';}
         editor?.dispatchEvent(new Event('input',{bubbles:true}));
-      }else if(token){restoreSelection();inlineCommand('insert',token);}
+      }else if(token){
+        if(restoreSelection())inlineCommand('insert',token);
+        else addParagraphAfter(active,token);
+      }
       tokenElement.current=null;
       setTokenDialog(null);
     }catch(e){setTokenDialog({...d,error:e.message});}
@@ -516,7 +525,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
         if(found){const b=createBlock('paragraph');b.text={type:'custom_emoji',custom_emoji_id:item.id,alternative_text:item.text};
           container(next.blocks,found.parent).splice(found.index+1,0,b);commit(next);setActive(b.id);}
         setEmojiMedia(null);
-      }/>}
+      }}/>}
       {tokenDialog&&<div className="block-picker-layer"><div className="block-picker" role="dialog" aria-modal="true" aria-label="Вставка"
       onKeyDown={e=>{if(e.key==='Escape')setTokenDialog(null);}}>
       <h3>{({emoji:'Эмодзи',inlineButton:'Кнопка в тексте',section:'Ссылка на раздел',datetime:'Дата и время',math:'Формула',footnote:'Сноска'})[tokenDialog.type]}</h3>
