@@ -67,6 +67,12 @@
 }
 .dot-board .block-context button:hover { background: #ffffff12; transform: none; }
 .editor-block.dragging { opacity: .45; }
+.editor-block.drop-before::before, .editor-block.drop-after::after {
+  content: ''; position: absolute; left: 0; right: 0; height: 2px;
+  background: var(--ws-accent); border-radius: 2px; pointer-events: none;
+}
+.editor-block.drop-before::before { top: -4px; }
+.editor-block.drop-after::after { bottom: -4px; }
 .block-inline { outline: none; min-height: 1.55em; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .block-inline:empty:before { content: attr(data-placeholder); color: var(--ws-muted); pointer-events: none; }
 .block-inline:focus:empty:before { opacity: .75; }

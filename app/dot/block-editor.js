@@ -68,7 +68,11 @@ function TableBlock({block:b,change,editToken,caption}) {
 export default function BlockEditor({blockDocument,markdown,onChange,upload,onSettings,workspaceId,
   canConvert=false,disabled=false,blockIssues=[],focusedBlock=null}) {
   const initial=useMemo(()=>{
-    if(blockDocument)return numberFootnotes(blockDocument);
+    if(blockDocument){
+      const document=numberFootnotes(blockDocument);
+      if(!document.blocks.length)document.blocks.push(createBlock('paragraph'));
+      return document;
+    }
     try {const d=importMarkdown(markdown||'');if(!d.blocks.length)d.blocks.push(createBlock('paragraph'));return d;}
     catch(e){return {version:2,blocks:[{...createBlock('paragraph'),text:markdown||''}],importError:e.message};}
   // The parent remounts this editor when switching documents or source views.
@@ -80,13 +84,14 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
   const menuAnchor=useRef(null),toolAnchor=useRef(null);
   const [floating,setFloating]=useState(null),[message,setMessage]=useState(initial.importError||'');
   const [uploads,setUploads]=useState([]),[drag,setDrag]=useState(null);
+  const [dropTarget,setDropTarget]=useState(null);
   const [processing,setProcessing]=useState(null);
   const [tokenDialog,setTokenDialog]=useState(null);
   const [moveDialog,setMoveDialog]=useState(null);
   const [emojiMedia,setEmojiMedia]=useState(null);
   const [collapsed,setCollapsed]=useState({});
   const savedRange=useRef(null);
-  const tokenElement=useRef(null),touch=useRef(null);
+  const tokenElement=useRef(null),pointerDrag=useRef(null);
   const controllers=useRef(new Map());
   const mounted=useRef(false);
   const root=useRef(null),search=useRef(null),markdownInput=useRef(null),current=useRef(doc),history=useRef({undo:[],redo:[],last:0,group:''});
@@ -137,7 +142,8 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
   useEffect(()=>{
     mounted.current=true;
     const uploads=controllers.current;
-    return ()=>{mounted.current=false;uploads.forEach(controller=>controller.abort());};
+    return ()=>{mounted.current=false;uploads.forEach(controller=>controller.abort());
+      if(pointerDrag.current?.frame)cancelAnimationFrame(pointerDrag.current.frame);};
   },[]);
   function rememberSelection(){
     const s=window.getSelection();
@@ -233,26 +239,50 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     if(!b||!dest)return;dest.siblings.splice(dest.index+(after?1:0),0,b);
     setDrag(null);commit(next);
   }
-  function dropAt(e,id) {
+  function dragPosition(t){
+    const el=document.elementFromPoint(t.x,t.y)?.closest('[data-block-id]');
+    if(!el||!root.current?.contains(el)||el.dataset.blockId===t.id)return null;
+    const r=el.getBoundingClientRect();
+    return {id:el.dataset.blockId,after:t.y>r.top+r.height/2};
+  }
+  function showDropTarget(t){
+    const target=dragPosition(t);
+    setDropTarget(old=>old?.id===target?.id&&old?.after===target?.after?old:target);
+  }
+  function dragScroll(t){
+    if(pointerDrag.current!==t||!t.started)return;
+    const scroller=root.current?.closest('.workspace-editor-main');
+    if(scroller){
+      const r=scroller.getBoundingClientRect(),edge=48;
+      const delta=t.y<r.top+edge?-Math.ceil((r.top+edge-t.y)/4):
+        t.y>r.bottom-edge?Math.ceil((t.y-r.bottom+edge)/4):0;
+      if(delta){scroller.scrollTop+=Math.max(-20,Math.min(20,delta));showDropTarget(t);}
+    }
+    t.frame=requestAnimationFrame(()=>dragScroll(t));
+  }
+  function pointerStart(e,id){
+    if(e.button!==0||!canEdit)return;
     e.preventDefault();e.stopPropagation();
-    const source=e.dataTransfer.getData('application/x-faber-block')||drag;
-    moveBlock(source,id,e.clientY>e.currentTarget.getBoundingClientRect().top+e.currentTarget.clientHeight/2);
+    const el=e.currentTarget;
+    pointerDrag.current={id,pointerId:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,started:false};
+    el.focus({preventScroll:true});el.setPointerCapture(e.pointerId);
   }
-  function touchStart(e,id){
-    if(e.pointerType!=='touch')return;
-    const el=e.currentTarget,entry={id,x:e.clientX,y:e.clientY,el,started:false};
-    entry.timer=setTimeout(()=>{entry.started=true;setDrag(id);el.setPointerCapture(e.pointerId);},450);touch.current=entry;
+  function pointerMove(e){
+    const t=pointerDrag.current;if(!t||t.pointerId!==e.pointerId)return;
+    t.x=e.clientX;t.y=e.clientY;
+    if(!t.started&&Math.hypot(t.x-t.startX,t.y-t.startY)>=5){
+      t.started=true;setDrag(t.id);setFloating(null);dragScroll(t);
+    }
+    if(t.started){e.preventDefault();showDropTarget(t);}
   }
-  function touchMove(e){
-    const t=touch.current;if(!t)return;
-    if(!t.started&&Math.hypot(e.clientX-t.x,e.clientY-t.y)>10){clearTimeout(t.timer);touch.current=null;}
-    if(t.started){e.preventDefault();t.x=e.clientX;t.y=e.clientY;}
-  }
-  function touchEnd(e,cancel=false){
-    const t=touch.current;if(!t)return;clearTimeout(t.timer);touch.current=null;
-    if(t.started&&!cancel){const el=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-block-id]');
-      if(el){const r=el.getBoundingClientRect();moveBlock(t.id,el.dataset.blockId,e.clientY>r.top+r.height/2);}}
-    setDrag(null);
+  function pointerEnd(e,cancel=false){
+    const t=pointerDrag.current;if(!t||t.pointerId!==e.pointerId)return;
+    pointerDrag.current=null;if(t.frame)cancelAnimationFrame(t.frame);
+    if(t.started&&!cancel){
+      t.x=e.clientX;t.y=e.clientY;const target=dragPosition(t);
+      if(target)moveBlock(t.id,target.id,target.after);
+    }
+    setDrag(null);setDropTarget(null);
   }
   function addParagraphAfter(id,text='') {
     const next=copy(current.current),found=locations(next.blocks).find(x=>x.b.id===id);if(!found)return;
@@ -597,15 +627,16 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
   }
   function renderBlock(b,parent=null) {
     const issues=blockIssues.filter(issue=>issue.blockId===b.id),issueId='publication-errors-'+b.id;
-    const classes=['editor-block',active===b.id&&'selected',drag===b.id&&'dragging',issues.length&&'has-publication-issue'].filter(Boolean).join(' ');
+    const classes=['editor-block',active===b.id&&'selected',drag===b.id&&'dragging',
+      dropTarget?.id===b.id&&(dropTarget.after?'drop-after':'drop-before'),issues.length&&'has-publication-issue'].filter(Boolean).join(' ');
     return <div key={b.id} data-block-id={b.id} className={classes} tabIndex={issues.length?-1:undefined}
       aria-describedby={issues.length?issueId:undefined}
-      onFocus={e=>{e.stopPropagation();setActive(b.id);}} onDragOver={e=>{if(e.dataTransfer.types.includes('application/x-faber-block'))e.preventDefault();}}
-      onDrop={e=>dropAt(e,b.id)}>
-      <div className="block-handle" onMouseDown={e=>e.preventDefault()}>
-        <button type="button" draggable title="Перетащить блок" aria-label="Перетащить блок"
-          onPointerDown={e=>touchStart(e,b.id)} onPointerMove={touchMove} onPointerUp={e=>touchEnd(e)} onPointerCancel={e=>touchEnd(e,true)}
-          onDragStart={e=>{e.dataTransfer.setData('application/x-faber-block',b.id);setDrag(b.id);}} onDragEnd={()=>setDrag(null)}>⠿</button>
+      onFocus={e=>{e.stopPropagation();setActive(b.id);}}>
+      <div className="block-handle">
+        <button type="button" title="Перетащить блок или переместить стрелками" aria-label="Перетащить блок"
+          onPointerDown={e=>pointerStart(e,b.id)} onPointerMove={pointerMove} onPointerUp={e=>pointerEnd(e)}
+          onPointerCancel={e=>pointerEnd(e,true)} onLostPointerCapture={e=>pointerEnd(e,true)}
+          onKeyDown={e=>{if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();operate(b.id,e.key==='ArrowUp'?'up':'down');}}}>⠿</button>
         <details><summary aria-label="Действия с блоком">⋯</summary><div className="block-context">
           <button onClick={e=>{const d=e.currentTarget.closest('details'),a=d.querySelector('summary');d.open=false;openMenu({id:b.id,position:'before'},a);}}>Добавить выше</button>
           <button onClick={e=>{const d=e.currentTarget.closest('details'),a=d.querySelector('summary');d.open=false;openMenu({id:b.id,position:'after'},a);}}>Добавить ниже</button>

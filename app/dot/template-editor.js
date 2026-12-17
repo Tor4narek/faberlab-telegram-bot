@@ -1,7 +1,8 @@
 'use client';
 import { useState } from 'react';
+import { expandPostTemplate } from '../../lib/post-inline-signature.mjs';
 export default function TemplateEditor({ initial, channels, onSave, onBack }) {
-  const [data,setData] = useState(initial);
+  const [data,setData] = useState(()=>expandPostTemplate(initial));
   const set = (key,value) => setData(d => ({...d,[key]:value}));
   const field = (label,key,multi = false) => <label>{label}{multi
     ? <textarea value={data[key] || ''} onChange={e => set(key,e.target.value)} />
@@ -24,9 +25,8 @@ export default function TemplateEditor({ initial, channels, onSave, onBack }) {
     {data.process === 'email' && field('Шаблон темы','subject')}
     {field('Шаблон текста','format',true)}
     <small>Подставляйте поля ответа в фигурных скобках, например {'{title}'} или {'{email_body}'}.</small>
-    {field('Подпись','signature',true)}
+    {data.process !== 'post' && field('Подпись','signature',true)}
     {data.process === 'post' && <>
-      {field('Хэштеги','hashtags')}
       <label>Обложка<select value={data.cover} onChange={e => set('cover',e.target.value)}><option value="faber">Faber Lab</option><option value="upload">Загрузить вручную</option><option value="none">Без обложки</option></select></label>
       <label>Канал<select value={data.channel || ''} onChange={e => set('channel',e.target.value)}><option value="">Выберите канал</option>{channels.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
     </>}

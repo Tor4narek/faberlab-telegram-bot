@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS workspace_post_versions (
  post_id uuid NOT NULL REFERENCES workspace_posts(id), revision integer NOT NULL,
  document jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(post_id,revision)
 );
+ALTER TABLE workspace_post_versions ADD COLUMN IF NOT EXISTS content_changed boolean NOT NULL DEFAULT true;
 CREATE TABLE IF NOT EXISTS workspace_media (
  id uuid PRIMARY KEY, digest text NOT NULL UNIQUE, mime text NOT NULL, width integer NOT NULL,
  height integer NOT NULL, content bytea NOT NULL, created_at timestamptz NOT NULL DEFAULT now()

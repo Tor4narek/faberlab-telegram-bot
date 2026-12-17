@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { emptyDocument, compileDocument } from '../../lib/post-document.mjs';
 import { importMarkdown, exportMarkdown, plainInline } from '../../lib/post-blocks.mjs';
+import { materializePostSignature, expandPostTemplate } from '../../lib/post-inline-signature.mjs';
 import { uploadMedia } from './media-client';
 import { canonicalTimeZone, zonedDateTime, localDateTime } from '../../lib/time-zone.mjs';
 import { telegramPostLink } from '../../lib/telegram-post-link.mjs';
@@ -207,8 +208,10 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
     if(!initialId)return;
     let live=true;
     request('posts/'+initialId).then(({row})=>{
-      if(!live)return;state.current.revision=row.revision;state.current.workspaceId=row.workspace_id||null;state.current.doc=row.document;state.current.saved=JSON.stringify(row.document);
-      setDoc(row.document);setOrigin(row.origin);setSuggested(row.suggested);setPublished(!!row.published);setDeliveries(row.deliveries||[]);
+      if(!live)return;
+      const document=materializePostSignature(row.document);
+      state.current.revision=row.revision;state.current.workspaceId=row.workspace_id||null;state.current.doc=document;state.current.saved=JSON.stringify(document);
+      setDoc(document);setOrigin(row.origin);setSuggested(row.suggested);setPublished(!!row.published);setDeliveries(row.deliveries||[]);
       setSchedules(row.schedules||[]);setOperations(row.operations||[]);
       setViewTarget(row.deliveries?.find(d=>d.status==='sent')?.target||row.document.target);
       setReady(true);setSaveState('Сохранено');
@@ -304,7 +307,8 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
         const {row}=await request('posts/'+s.id);
         if(!live||row.revision===s.revision||s.queue)return;
         if(JSON.stringify(s.doc)!==s.saved){s.conflict=row;setConflict(row);return;}
-        s.revision=row.revision;s.doc=row.document;s.saved=JSON.stringify(row.document);setDoc(row.document);
+        const document=materializePostSignature(row.document);
+        s.revision=row.revision;s.doc=document;s.saved=JSON.stringify(document);setDoc(document);
       }catch{}
     },4000);
     return ()=>{live=false;clearInterval(timer);};
@@ -325,17 +329,15 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
     if(mode==='source')loadSource('base');
   }
   function applyTemplate(id) {
-    const template=templates.find(t=>t.id===id)?.data;
+    const raw=templates.find(t=>t.id===id)?.data;
+    const template=raw&&expandPostTemplate(raw);
     if(!template)return;
     if((state.current.doc.markdown.trim()||sourceState.current.dirty)&&!window.confirm('Заменить текст и оформление выбранным шаблоном?'))return;
     const labels={title:'Заголовок',paragraphs:'Текст поста',action_label:'Подпись ссылки',action_url:'https://example.com',tool_name:'Название инструмента',
       hashtags:template.hashtags||'',signature:template.signature||''};
     let format=template.format||'{title}\n\n{paragraphs}';
-    const footer=/(?:\s*\{hashtags\})?(?:\s*\{signature\})?\s*$/.exec(format)?.[0]||'';
-    if(footer.includes('{hashtags}')||footer.includes('{signature}'))format=format.slice(0,-footer.length);
     const markdown=format.replace(/\{([a-z][a-z0-9_]*)\}/g,(_,k)=>labels[k]||'['+k+']');
-    change({...emptyDocument(),markdown,hashtags:footer.includes('{hashtags}')?template.hashtags||'':'',
-      signature:footer.includes('{signature}')?template.signature||'':'',
+    change({...emptyDocument(),markdown,
       target:template.channel?'telegram:'+template.channel:state.current.doc.target,
       cover:{mode:template.cover==='faber'?'faber':'none'}});
     loadSource('base');
@@ -384,20 +386,6 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
       setError('');return true;
     }
     catch(e){setError('Проверьте Markdown. '+e.message);return false;}
-  }
-  const footerEnabled=(activeBody.includeFooter??doc.includeFooter)!==false;
-  function insertFooter(){
-    if(mode==='source'&&!applySource())return;
-    const current=state.current.doc,body=variantBody(current,variant);
-    const parsed=body.blockDocument||importMarkdown(body.markdown);
-    const next={version:2,blocks:[...parsed.blocks,{id:crypto.randomUUID(),type:'footer',
-      text:importMarkdown([current.hashtags,current.signature].filter(x=>x?.trim()).join('\n\n')).blocks
-        .map(b=>b.text||'').flatMap((t,i)=>i?['\n',t]:[t])}]};
-    setBlocks(next);
-    setEditorVersion(k=>k+1);
-    if(variant==='base')change({...state.current.doc,includeFooter:false});
-    else change({...state.current.doc,variants:{...state.current.doc.variants,[variant]:{...state.current.doc.variants[variant],includeFooter:false}}});
-    if(mode==='source')loadSource(variant);
   }
   function showVisual(){
     if(mode==='source'&&!applySource())return;
@@ -478,10 +466,11 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
   function resolveConflict(useServer){
     const s=state.current, remote=s.conflict;
     if(!remote)return;
-    s.revision=remote.revision;s.saved=JSON.stringify(remote.document);s.conflict=null;
+    const document=materializePostSignature(remote.document);
+    s.revision=remote.revision;s.saved=JSON.stringify(document);s.conflict=null;
     setConflict(null);setError('');
     if(useServer){
-      s.doc=remote.document;setDoc(remote.document);setSaveState('Сохранено');setEditorVersion(k=>k+1);
+      s.doc=document;setDoc(document);setSaveState('Сохранено');setEditorVersion(k=>k+1);
       loadSource(variant);
       try {localStorage.removeItem(recoveryKey(s.id));} catch {}
     }
@@ -537,7 +526,7 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
     {recovery&&<div className="panel" role="alert"><h3>Найдена локальная копия</h3>
       <p>Изменения от {new Date(recovery.at).toLocaleString('ru-RU')}.</p>
       <button onClick={()=>{
-        const s=state.current;s.doc=recovery.document;setDoc(recovery.document);
+        const s=state.current;s.doc=materializePostSignature(recovery.document);setDoc(s.doc);
         if(typeof recovery.source==='string'){
           const recoveredVariant=recovery.sourceVariant||'base';
           sourceState.current={dirty:true,text:recovery.source,variant:recoveredVariant};
@@ -583,8 +572,9 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
       <details><summary>Посмотреть предложение</summary><pre>{suggested.markdown}</pre></details>
       {['accept','keep'].map(a=>button(a==='accept'?'Применить':'Оставить мой текст',async()=>{
         const s=await save(true);const {row}=await request('posts/'+s.id+'/suggestion','POST',{revision:s.revision,accept:a==='accept'});
-        state.current.doc=row.document;state.current.saved=JSON.stringify(row.document);state.current.revision=row.revision;
-        setDoc(row.document);setSuggested(null);setEditorVersion(k=>k+1);
+        const document=materializePostSignature(row.document);
+        state.current.doc=document;state.current.saved=JSON.stringify(document);state.current.revision=row.revision;
+        setDoc(document);setSuggested(null);setEditorVersion(k=>k+1);
         if(mode==='source')loadSource(variant);
       }))}</div>}
     <div className="post-editor-grid"><div className="post-writing">
@@ -612,16 +602,11 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
           sourceState.current={dirty:true,text,variant};setSourceDraft(text);setSourceDirty(true);setSaveState('Изменено');persistLocal();
           clearTimeout(timer.current);if(!state.current.conflict)timer.current=setTimeout(()=>save().catch(()=>{}),800);
         }}/>{sourceDirty&&<button onClick={applySource}>Применить Markdown</button>}</>}
-      {mode==='source'&&footerEnabled&&(doc.hashtags||doc.signature)&&<div className="panel">
-        <small>Автоматический подвал</small><pre>{[doc.hashtags,doc.signature].filter(Boolean).join('\n\n')}</pre>
-        {button('Вставить в текст',async()=>insertFooter())}
-      </div>}
       {!editingPublished&&variant!=='base'&&doc.variants[variant]&&button('Использовать основной текст',async()=>{
         if(mode==='source'&&!applySource())return;
         const variants={...state.current.doc.variants};delete variants[variant];field('variants',variants);setVariant('base');
         if(mode==='source')loadSource('base');
       })}
-      {footerEnabled&&(doc.hashtags||doc.signature)&&mode==='visual'&&<div className="canvas-footer"><small>Подпись и хэштеги · <button type="button" onClick={()=>setSettingsOpen(true)}>Настроить</button></small><pre>{[doc.hashtags,doc.signature].filter(Boolean).join('\n\n')}</pre>{button('Вставить в текст',async()=>insertFooter())}</div>}
       {doc.cover.mode!=='none'&&doc.cover.assetId&&doc.cover.below&&<button type="button" className="canvas-cover" onClick={()=>setSettingsOpen(true)}><img src={apiRoot+'media/'+doc.cover.assetId} alt="Обложка поста"/><span>Изменить обложку</span></button>}
       {doc.buttons.length>0&&<div className="canvas-buttons">{doc.buttons.map((b,i)=><button type="button" key={i} onClick={()=>setSettingsOpen(true)}>{b.text||'Кнопка'} ↗</button>)}</div>}
       </div>}
@@ -633,15 +618,9 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
       <aside id="post-settings-drawer" className="post-drawer" aria-label="Настройки поста">
         <div className="post-drawer-head"><div><small>FABER LAB / ПОСТ</small><h2>Настройки</h2></div><button type="button" aria-label="Закрыть панель" onClick={()=>setSettingsOpen(false)}>✕</button></div>
       <div className="post-options">
-        {variant==='base'&&<label className="check"><input type="checkbox" checked={doc.includeFooter!==false}
-          onChange={e=>field('includeFooter',e.target.checked)}/>Добавлять подпись и хэштеги</label>}
-        {variant!=='base'&&<label className="check"><input type="checkbox" checked={footerEnabled}
-          onChange={e=>field('variants',{...doc.variants,[variant]:{markdown,blockDocument:activeBody.blockDocument,...variantOverride(doc,variant),includeFooter:e.target.checked}})}/>Добавлять подпись и хэштеги</label>}
         {!editingPublished&&<label>Канал<select aria-label="Канал" value={doc.target} onChange={e=>{const target=e.target.value;act(()=>selectTarget(target));}}><option value="">Выберите площадку</option>
           {destinations.map(d=><option key={d.id} value={d.id}>{d.label}</option>)}</select></label>
         }
-        <label>Хэштеги<input value={doc.hashtags} onChange={e=>field('hashtags',e.target.value)}/></label>
-        <label>Подпись<textarea value={doc.signature} onChange={e=>field('signature',e.target.value)}/></label>
         <label>Обложка<select aria-label="Обложка" value={doc.cover.mode} onChange={e=>field('cover',{...doc.cover,mode:e.target.value,assetId:null,screenshotId:null})}>
           <option value="none">Без обложки</option><option value="upload">Загрузить фото</option><option value="faber">Шаблон Faber Lab</option></select></label>
         {doc.cover.mode!=='none'&&<>

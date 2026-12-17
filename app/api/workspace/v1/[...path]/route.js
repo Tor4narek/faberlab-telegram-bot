@@ -14,6 +14,7 @@ import { scheduledPostWorkflow } from '../../../../../workflows/schedules.mjs';
 import { saveSchedule, cancelSchedule } from '../../../../../lib/workspace-schedules.mjs';
 import { operateMessage, resolveMessageOperation } from '../../../../../lib/workspace-messages.mjs';
 import { previewPost, approvePost, resolvePostDelivery, listDestinations, testPost, publicationSettings, savePublicationSettings } from '../../../../../lib/publishing.mjs';
+import { prepareImportedDocument } from '../../../../../lib/workspace-document-migration.mjs';
 import { renderCover } from '../../../../../lib/cover.mjs';
 import { dispatchWorkspaceEvents } from '../../../../../lib/workspace-dispatch.mjs';
 import { randomUUID } from 'node:crypto';
@@ -223,8 +224,10 @@ async function handle(req,context) {
         const body = await req.json();
         if (!post.suggested) throw new DocumentError('Предложения нет',409);
         if(body.accept){assertDocument(actor,post.suggested);await assertDocumentMedia(db,actor,post.suggested);}
-        const row = body.accept ? await updatePost(db,id,body.revision,{...post.document,...post.suggested,
-          cover:post.document.cover,buttons:post.document.buttons,target:post.document.target,options:post.document.options}) : post;
+        const {blockDocument:previousBlocks,...previous}=post.document;
+        const suggestion=prepareImportedDocument({...previous,...post.suggested,
+          cover:post.document.cover,buttons:post.document.buttons,target:post.document.target,options:post.document.options});
+        const row = body.accept ? await updatePost(db,id,body.revision,suggestion) : post;
         await db.query('UPDATE workspace_posts SET suggested=NULL WHERE id=$1 AND revision=$2',[id,row.revision]);
         return json({row:await getPost(db,id)});
       }

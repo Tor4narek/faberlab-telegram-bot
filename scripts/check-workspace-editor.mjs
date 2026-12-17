@@ -122,13 +122,25 @@ try{
     el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));});
   await page.locator('.block-h2').filter({hasText:'Вставленный заголовок'}).waitFor();
   await page.locator('.block-editor strong').filter({hasText:'Вставленный текст'}).waitFor();
+  const firstBlocks=page.locator('.block-page > .editor-block');
+  const beforeDrag=await firstBlocks.evaluateAll(els=>els.map(el=>el.dataset.blockId));
+  const handle=firstBlocks.nth(0).getByRole('button',{name:'Перетащить блок'});
+  await firstBlocks.nth(0).hover();const grip=await handle.boundingBox(),destination=await firstBlocks.nth(1).boundingBox();
+  assert.ok(grip&&destination);
+  await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await page.mouse.down();
+  await page.mouse.move(destination.x+20,destination.y+destination.height*.8,{steps:12});
+  await page.mouse.up();
+  const afterDrag=await firstBlocks.evaluateAll(els=>els.map(el=>el.dataset.blockId));
+  assert.equal(afterDrag[1],beforeDrag[0],'Перетаскивание блока мышью');
+  await page.getByRole('button',{name:'Отменить',exact:true}).click();
+  assert.deepEqual(await firstBlocks.evaluateAll(els=>els.map(el=>el.dataset.blockId)),beforeDrag);
   await page.getByRole('button',{name:/Блоки/}).click();
   const picker=page.getByRole('dialog',{name:'Добавить блок'});
   const command=label=>picker.getByRole('button',{name:new RegExp(label+'$')});
   for(const entry of catalog)assert.ok(await command(entry.label).count(),entry.key);
   await page.getByRole('button',{name:'Закрыть',exact:true}).click();
   // Insert every menu command through the UI. File commands open a native picker.
-  for(const entry of catalog.slice(0,26)){
+  for(const entry of catalog.filter(x=>!['photo','video','audio','document','gallery','collage','slideshow'].includes(x.key))){
     await page.getByRole('button',{name:/Блоки/}).click();
     await command(entry.label).click();
     const dialog=page.getByRole('dialog',{name:'Вставка'});
@@ -185,8 +197,8 @@ try{
   assert.equal(await items.first().innerText(),'Второй');
   assert.ok(await page.getByTitle('Предпросмотр карты').count());
   await page.getByRole('button',{name:/Настройки поста/}).click();
-  await page.getByLabel('Хэштеги',{exact:true}).fill('#faber_тест');
-  await page.getByLabel('Подпись',{exact:true}).fill('Faber Lab');
+  assert.equal(await page.getByLabel('Хэштеги',{exact:true}).count(),0);
+  assert.equal(await page.getByLabel('Подпись',{exact:true}).count(),0);
   await page.getByLabel('Обложка',{exact:true}).selectOption('upload');
   assert.equal(await page.locator('.post-drawer input[type=file]:visible').count(),0,'Нативная кнопка файла видна');
   await selectPhoto(()=>page.getByRole('button',{name:'Выбрать фото'}).click());
@@ -194,7 +206,10 @@ try{
   await page.getByText('sample.png',{exact:true}).waitFor();
   await page.getByLabel('Обложка',{exact:true}).selectOption('none');
   await page.getByRole('button',{name:'Закрыть панель'}).click();
-  await page.getByRole('button',{name:'Вставить в текст'}).click();
+  await page.getByRole('button',{name:'＋ Добавить блок',exact:true}).click();await command('Обычный текст').click();
+  const tagText=page.locator('.block-page > .editor-block').last().getByRole('textbox',{name:'Текст',exact:true});
+  await tagText.fill('#faber_тест');await tagText.press('End');await tagText.press('Enter');
+  await page.locator('.block-page > .editor-block').last().getByRole('textbox',{name:'Текст',exact:true}).fill('Faber Lab');
   await page.locator('.block-editor [data-inline-editor]').filter({hasText:'Faber Lab'}).last().waitFor();
   async function selectPhoto(action,count=1){
     const chooser=page.waitForEvent('filechooser');await action();
@@ -218,7 +233,8 @@ try{
   await page.getByRole('button',{name:'Сохранить',exact:true}).click();
   await page.getByText('Сохранено',{exact:true}).waitFor();
   const savedPost=[...rows.values()][0].document,saved=savedPost.blockDocument;
-  assert.equal(savedPost.includeFooter,false);
+  assert.equal(savedPost.signature,'');assert.equal(savedPost.hashtags,'');
+  assert.ok(JSON.stringify(saved).includes('#faber_тест'));assert.ok(JSON.stringify(saved).includes('Faber Lab'));
   assert.ok(JSON.stringify(saved).includes('Подпись сохраняется'));
   assert.ok(saved,'Block document was not saved');
   const headings=saved.blocks.filter(b=>b.type==='heading').map(b=>b.size);
@@ -228,7 +244,7 @@ try{
     assert.deepEqual(group.children.map(b=>b.filename),['sample.png','sample-1.png'],type);
   }
   const encoded=JSON.stringify(saved);
-  for(const type of ['paragraph','list','blockquote','expandable_blockquote','divider','details','pullquote','table','map','buttons','pre','mathematical_expression','reference','anchor','footer','button','anchor_link','date_time','reference_link','photo','gallery','collage','slideshow'])
+  for(const type of ['paragraph','list','blockquote','expandable_blockquote','divider','details','pullquote','table','map','buttons','pre','mathematical_expression','reference','anchor','button','anchor_link','date_time','reference_link','photo','gallery','collage','slideshow'])
     assert.ok(encoded.includes('"type":"'+type+'"'),'Missing '+type);
   await page.getByRole('button',{name:/Блоки/}).click();await command('Таблица').click();
   await page.getByRole('textbox',{name:'Ячейка 2-2'}).last().fill('Ячейка');
