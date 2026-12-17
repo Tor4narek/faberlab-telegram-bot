@@ -96,6 +96,8 @@ CREATE TABLE IF NOT EXISTS workspace_emoji_packs (
  updated_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE workspace_schedules ADD COLUMN IF NOT EXISTS requested_by text;
+ALTER TABLE workspace_schedules ADD COLUMN IF NOT EXISTS time_zone text;
+ALTER TABLE workspace_schedules ADD COLUMN IF NOT EXISTS source_revision integer;
 ALTER TABLE workspace_deliveries ADD COLUMN IF NOT EXISTS approved_by text;
 CREATE TABLE IF NOT EXISTS workspace_bots (
  id uuid PRIMARY KEY, telegram_bot_id bigint UNIQUE NOT NULL, username text NOT NULL,

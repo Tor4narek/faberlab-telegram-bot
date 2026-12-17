@@ -7,7 +7,7 @@ import { compileDocument } from '../lib/post-document.mjs';
 
 const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH||'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true,args:['--no-sandbox']});
 const page=await browser.newPage({viewport:{width:1600,height:1000}});
-const rows=new Map(),errors=[];let conflictNext=false,publishes=0,validatePreview=false;
+const rows=new Map(),errors=[];let conflictNext=false,publishes=0,validatePreview=false,scheduleRequests=[];
 const screenshots=process.env.LAYOUT_SCREENSHOTS;
 if(screenshots)await mkdir(screenshots,{recursive:true});
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII=','base64');
@@ -38,6 +38,12 @@ await page.route('**/api/**',async route=>{
     plan:{method:'sendRichMessage',blocks:[{type:'paragraph',text:{type:'bold',text:'Текст сохранённой версии'}}],
       buttons:[],errors:[],warnings:[]},deliveries:[]});
   if(path.endsWith('/publish')){publishes++;return reply({delivery_id:'delivery-1'});}
+  if(row&&path.includes('/schedule')&&req.method()==='POST'){
+    const body=req.postDataJSON();scheduleRequests.push(body);
+    if(body.cancel){row.schedules=[];return reply({ok:true});}
+    const schedule={id:'schedule-1',target:body.target,revision:body.revision,run_at:body.runAt,time_zone:body.zone,status:'scheduled'};
+    row.schedules=[schedule];return reply({row:schedule});
+  }
   if(path.includes('/deliveries/'))return reply({row:{id:'delivery-1',target:'telegram:-1001',status:'sent',external_id:'42'}});
   if(row&&req.method()==='PATCH'){
     if(conflictNext){conflictNext=false;row.revision++;row.document={...row.document,markdown:'Серверная версия'};return reply({error:'Пост изменился'},409);}
@@ -201,6 +207,15 @@ try{
   await review.getByRole('button',{name:'Запланировать'}).click();
   const schedule=page.getByRole('dialog',{name:'Расписание публикации'});
   await schedule.waitFor();
+  await schedule.getByLabel('Часовой пояс').fill('Europe/Moscow');
+  await schedule.getByRole('button',{name:'Сохранить расписание'}).click();
+  await schedule.waitFor({state:'hidden'});
+  await review.waitFor({state:'hidden'});
+  assert.equal(scheduleRequests[0].zone,'Europe/Moscow');
+  await page.getByText('Публикации и расписание').click();
+  await page.getByRole('button',{name:'Перенести'}).click();
+  await schedule.waitFor();
+  assert.equal(await schedule.getByLabel('Часовой пояс').inputValue(),'Europe/Moscow');
   await page.keyboard.press('Escape');
   await schedule.waitFor({state:'hidden'});
   await review.waitFor();

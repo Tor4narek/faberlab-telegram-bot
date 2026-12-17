@@ -4,18 +4,23 @@ import { readFile } from 'node:fs/promises';
 import { createHmac } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { workspaceSession, workspaceActor, telegramActor, assertPost, assertDocument, assertMedia, recordAssetOwner, validateMiniApp } from '../lib/workspace-identity.mjs';
-import { createPost, listPosts, getPost } from '../lib/workspace-posts.mjs';
+import { createPost, updatePost, listPosts, getPost } from '../lib/workspace-posts.mjs';
 import { emptyDocument } from '../lib/post-document.mjs';
-import { previewPost } from '../lib/publishing.mjs';
-import { saveSchedule, cancelSchedule, runSchedule } from '../lib/workspace-schedules.mjs';
+import { previewPost, resolvePostDelivery } from '../lib/publishing.mjs';
+import { saveSchedule, cancelSchedule, runSchedule, recoverSchedules } from '../lib/workspace-schedules.mjs';
 import { operateMessage } from '../lib/workspace-messages.mjs';
 
 test('Channel grants, revocation, scheduling and message operations',async()=>{
   const engine=new PGlite(),query=async(sql,args)=>{const r=await engine.query(sql,args);return {...r,rowCount:r.rows.length||r.affectedRows||0};};
   const db={query,connect:async()=>({query,release(){}})};
   const original=globalThis.fetch;process.env.DOT_SESSION_SECRET='test-session-secret';process.env.TELEGRAM_BOT_TOKEN='test';
-  globalThis.fetch=async(url)=>{
+  const sent=[];let failSend=false;
+  globalThis.fetch=async(url,options)=>{
     const method=url.split('/').at(-1);
+    if(method==='sendMessage'){
+      sent.push(JSON.parse(options.body));
+      if(failSend)throw Error('Network timeout');
+    }
     return Response.json({ok:true,result:method==='getMe'?{id:123}:method==='getChatMember'?{status:'administrator',can_post_messages:true}:method==='deleteMessage'?true:{message_id:42}});
   };
   try{
@@ -42,12 +47,43 @@ test('Channel grants, revocation, scheduling and message operations',async()=>{
     assert.equal((await runSchedule(db,next.id,next.generation)).failed,true);
     assert.equal((await db.query('SELECT id FROM workspace_deliveries')).rows.length,0);
     await db.query('UPDATE workspace_members SET active=true WHERE telegram_id=10');
-    const third=await saveSchedule(db,post.id,{revision:1,target:plan.target,planHash:plan.planHash,runAt:new Date(Date.now()+60000)},'telegram:10');
+    const third=await saveSchedule(db,post.id,{revision:1,target:plan.target,planHash:plan.planHash,runAt:new Date(Date.now()+60000),zone:'Asia/Yekaterinburg'},'telegram:10');
+    assert.equal(third.time_zone,'Asia/Yekaterinburg');
+    await updatePost(db,post.id,1,{...post.document,markdown:'Правка после планирования'});
     await db.query("UPDATE workspace_schedules SET run_at=now()-interval '1 second' WHERE id=$1",[third.id]);
     assert.equal((await runSchedule(db,third.id,third.generation)).status,'sent');
+    assert.equal(sent.at(-1).text,'Первый','Расписание отправляет сохранённую версию');
+    assert.equal((await getPost(db,post.id)).revision,2);
     const delivery=(await db.query('SELECT id FROM workspace_deliveries WHERE post_id=$1',[post.id])).rows[0];
     assert.equal((await operateMessage(db,post.id,delivery.id,{action:'delete'})).status,'done');
     assert.ok((await db.query('SELECT deleted_at FROM workspace_deliveries WHERE id=$1',[delivery.id])).rows[0].deleted_at);
+    const otherPlan=await previewPost(db,second.id,1,'telegram:-1002');
+    const originalSchedule=await saveSchedule(db,second.id,{revision:1,target:otherPlan.target,planHash:otherPlan.planHash,runAt:new Date(Date.now()+60000),zone:'Europe/Moscow'},'telegram:11');
+    await assert.rejects(saveSchedule(db,second.id,{revision:1,target:otherPlan.target,planHash:otherPlan.planHash,runAt:new Date(Date.now()+60000),zone:'No/Such_Zone'},'telegram:11'));
+    const moved=await saveSchedule(db,second.id,{id:originalSchedule.id,revision:1,target:otherPlan.target,planHash:otherPlan.planHash,runAt:new Date(Date.now()+60000),zone:'Asia/Yekaterinburg'},'telegram:11');
+    assert.equal(moved.generation,originalSchedule.generation+1);
+    assert.equal(moved.time_zone,'Asia/Yekaterinburg');
+    await db.query("UPDATE workspace_schedules SET run_at=now()-interval '1 second' WHERE id=$1",[moved.id]);
+    assert.equal((await runSchedule(db,moved.id,originalSchedule.generation)).skipped,true);
+    failSend=true;
+    assert.equal((await runSchedule(db,moved.id,moved.generation)).status,'unknown');
+    const uncertain=(await db.query("SELECT id FROM workspace_deliveries WHERE post_id=$1 AND status='unknown'",[second.id])).rows[0];
+    assert.ok(uncertain);
+    await assert.rejects(resolvePostDelivery(db,second.id,uncertain.id,true,'https://t.me/c/1/42'));
+    await assert.rejects(resolvePostDelivery(db,second.id,uncertain.id,true,''));
+    await resolvePostDelivery(db,second.id,uncertain.id,true,'https://t.me/c/2/42');
+    assert.equal((await db.query('SELECT status,external_id FROM workspace_deliveries WHERE id=$1',[uncertain.id])).rows[0].external_id,'42');
+    assert.equal((await db.query('SELECT status FROM workspace_schedules WHERE id=$1',[moved.id])).rows[0].status,'sent');
+    assert.equal((await runSchedule(db,moved.id,moved.generation)).skipped,true);
+    assert.equal(sent.filter(m=>m.chat_id==='-1002').length,1,'Не повторяем неопределённую отправку');
+    failSend=false;
+    const recoveryPost=await createPost(db,{...emptyDocument(),markdown:'Восстановление',target:'telegram:-1001'});
+    const recoveryPlan=await previewPost(db,recoveryPost.id,1,'telegram:-1001');
+    const recovery=await saveSchedule(db,recoveryPost.id,{revision:1,target:recoveryPlan.target,planHash:recoveryPlan.planHash,runAt:new Date(Date.now()+60000)},'telegram:10');
+    await db.query("UPDATE workspace_schedules SET run_at=now()-interval '3 minutes' WHERE id=$1",[recovery.id]);
+    await recoverSchedules(db);await recoverSchedules(db);
+    assert.equal((await db.query('SELECT status FROM workspace_schedules WHERE id=$1',[recovery.id])).rows[0].status,'sent');
+    assert.equal(sent.filter(m=>m.text==='Восстановление').length,1,'Восстановление не дублирует отправку');
   }finally{globalThis.fetch=original;await engine.close();}
 });
 test('Mini App data must have a valid Telegram signature',()=>{

@@ -4,7 +4,8 @@ import dynamic from 'next/dynamic';
 import { emptyDocument, compileDocument } from '../../lib/post-document.mjs';
 import { importMarkdown, exportMarkdown, plainInline } from '../../lib/post-blocks.mjs';
 import { uploadMedia } from './media-client';
-import { zonedDateTime, localDateTime } from '../../lib/time-zone.mjs';
+import { canonicalTimeZone, zonedDateTime, localDateTime } from '../../lib/time-zone.mjs';
+import { telegramPostLink } from '../../lib/telegram-post-link.mjs';
 import PostPreview from './post-preview';
 import WorkspaceAccess from './workspace-access';
 import WorkspacePartners from './workspace-partners';
@@ -145,6 +146,7 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
   const [published,setPublished]=useState(false),[deliveries,setDeliveries]=useState([]),[editingPublished,setEditingPublished]=useState(false);
   const [schedules,setSchedules]=useState([]),[operations,setOperations]=useState([]),[scheduleEdit,setScheduleEdit]=useState(null);
   const [scheduleForm,setScheduleForm]=useState(null);
+  const [deliveryConfirmation,setDeliveryConfirmation]=useState(null);
   const [recovery,setRecovery]=useState(null);
   const [conflict,setConflict]=useState(null),[otherTarget,setOtherTarget]=useState(''),[viewTarget,setViewTarget]=useState('');
   const [pendingDelivery,setPendingDelivery]=useState(null);
@@ -181,15 +183,16 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
     return ()=>window.removeEventListener('keydown',key);
   },[]);
   useEffect(()=>{
-    if(!preview&&!scheduleForm)return;
+    if(!preview&&!scheduleForm&&!deliveryConfirmation)return;
     const close=e=>{
       if(e.key!=='Escape'||e.defaultPrevented)return;
-      if(scheduleForm){setScheduleForm(null);setScheduleEdit(null);}
+      if(deliveryConfirmation)setDeliveryConfirmation(null);
+      else if(scheduleForm){setScheduleForm(null);setScheduleEdit(null);}
       else setPreview(null);
     };
     window.addEventListener('keydown',close);
     return ()=>window.removeEventListener('keydown',close);
-  },[preview,scheduleForm]);
+  },[preview,scheduleForm,deliveryConfirmation]);
   useEffect(()=>{
     if(!settingsOpen)return;
     const previous=document.activeElement,drawer=document.getElementById('post-settings-drawer');
@@ -398,14 +401,15 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
     catch(e){setError('Исправьте разметку перед переходом в визуальный режим. '+e.message);}
   }
   async function act(fn){setBusy(true);setError('');try{await fn();}catch(e){setError(e.message);}finally{setBusy(false);}}
-  async function check(){
+  async function check(selectedTarget){
     const saved=await save(true); if(!saved?.id)throw Error('Сначала сохраните пост');
-    const target=state.current.doc.target||(published?viewTarget:'');
+    const target=selectedTarget||state.current.doc.target||(published?viewTarget:'');
     if(!target)throw Error('Выберите канал публикации');
     const existing=deliveries.find(d=>d.target===target&&d.status==='sent'&&!d.deleted_at);
     const view=await request('posts/'+saved.id+'/preview','POST',{revision:saved.revision,target,existingDelivery:existing?.id});
     setBlockIssues([]);setBlockFocus(null);
     setPreview({...view,existingDelivery:existing?.id});
+    return {...view,existingDelivery:existing?.id};
   }
   function openBlockIssue(blockId){
     const target=preview.target,document=state.current.doc;
@@ -448,14 +452,15 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
   }
   function openSchedule(id=null){
     const previous=schedules.find(s=>s.id===id);
-    const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const zone=previous?.time_zone||Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
     setScheduleEdit(id);setScheduleForm({date:localDateTime(previous?new Date(previous.run_at):new Date(Date.now()+3600000),zone),zone});
   }
   async function saveSchedule(){
-    const s=state.current,at=zonedDateTime(scheduleForm.date,scheduleForm.zone);
+    const s=state.current,zone=canonicalTimeZone(scheduleForm.zone),at=zonedDateTime(scheduleForm.date,zone);
     if(!preview||preview.existingDelivery)throw Error('Откройте проверку новой публикации');
+    if(s.revision!==preview.revision)throw Error('Пост изменился. Откройте предпросмотр снова');
     const suffix=scheduleEdit?'/'+scheduleEdit:'';
-    await request('posts/'+s.id+'/schedule'+suffix,'POST',{revision:s.revision,target:preview.target,planHash:preview.planHash,runAt:at});
+    await request('posts/'+s.id+'/schedule'+suffix,'POST',{revision:preview.revision,target:preview.target,planHash:preview.planHash,runAt:at,zone});
     setScheduleForm(null);setScheduleEdit(null);setPreview(null);await refreshMeta();setSaveState('Запланировано');
   }
   async function cancelSchedule(id){
@@ -488,13 +493,16 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
     setVariant(otherTarget);setEditingPublished(true);
     if(mode==='source')loadSource(otherTarget);
   }
-  async function resolveDelivery(delivery,sent) {
-    const reference=sent?window.prompt('Укажите ссылку или ID публикации',''): '';
-    if(sent&&reference===null)return;
-    if(!sent&&!window.confirm('Вы проверили канал и публикации там нет?'))return;
+  async function resolveDelivery(delivery,sent,reference='') {
     const s=state.current;
     await request('posts/'+s.id+'/deliveries/'+delivery.id,'POST',{sent,reference});
-    await check();
+    setDeliveryConfirmation(null);setPreview(null);await refreshMeta();
+    setSaveState(sent?'Публикация подтверждена':'Отправка отмечена как несостоявшаяся');
+  }
+  function scheduleTime(s){
+    const options={dateStyle:'short',timeStyle:'short',...(s.time_zone?{timeZone:s.time_zone}:{})};
+    try {return new Intl.DateTimeFormat('ru-RU',options).format(new Date(s.run_at))+(s.time_zone?' · '+s.time_zone:'');}
+    catch {return new Date(s.run_at).toLocaleString('ru-RU');}
   }
   function button(label,fn){return <button type="button" disabled={busy} onClick={()=>act(fn)}>{label}</button>;}
   if(!ready)return <section>{error?<p role="alert">{error}</p>:'Открываем пост…'} <button onClick={onBack}>← Посты</button></section>;
@@ -520,7 +528,7 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
         </div>
       </EditorPopover>}
     </div>
-    {error&&!preview&&!scheduleForm&&<p role="alert" className="error">{error}</p>}
+    {error&&!preview&&!scheduleForm&&!deliveryConfirmation&&<p role="alert" className="error">{error}</p>}
     {recovery&&<div className="panel" role="alert"><h3>Найдена локальная копия</h3>
       <p>Изменения от {new Date(recovery.at).toLocaleString('ru-RU')}.</p>
       <button onClick={()=>{
@@ -536,18 +544,24 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
       <button onClick={()=>{localStorage.removeItem(recoveryKey(state.current.id));setRecovery(null);}}>Удалить копию</button>
     </div>}
     {pendingDelivery&&<p role="status">Публикация в очереди. Можно закрыть страницу.</p>}
-    {(published||schedules.some(s=>s.status==='scheduled')||operations.length>0)&&<details className="post-activity">
+    {(published||schedules.some(s=>['scheduled','running','failed','unknown'].includes(s.status))||deliveries.some(d=>d.status==='unknown')||operations.length>0)&&<details className="post-activity">
       <summary>Публикации и расписание</summary>
       {deliveries.filter(d=>d.status==='sent'&&!d.deleted_at).map(d=><div key={d.id}>
         <span>{destinations.find(x=>x.id===d.target)?.label||d.target} · {d.external_id}</span>
-        {button('Проверить обновление',async()=>{field('target',d.target);await check();})}
+        {telegramPostLink(d.target,d.external_id)&&<a href={telegramPostLink(d.target,d.external_id)} target="_blank" rel="noreferrer">Открыть в Telegram ↗</a>}
+        {button('Проверить обновление',()=>check(d.target))}
         {button('Удалить в Telegram',()=>deleteMessage(d))}
       </div>)}
+      {deliveries.filter(d=>d.status==='unknown').map(d=><div key={d.id}>
+        <span>{destinations.find(x=>x.id===d.target)?.label||d.target} · Нужна проверка отправки</span>
+        {button('Уже опубликовано',()=>setDeliveryConfirmation({delivery:d,sent:true,reference:''}))}
+        {button('Проверил, не отправлено',()=>setDeliveryConfirmation({delivery:d,sent:false,reference:''}))}
+      </div>)}
       {button('Создать копию',copyPost)}
-      {schedules.filter(s=>s.status==='scheduled'||s.status==='failed'||s.status==='unknown').map(s=><div key={s.id}>
-        <span>{s.target} · {new Date(s.run_at).toLocaleString('ru-RU')} · {s.status==='scheduled'?'Отложен':s.status==='unknown'?'Нужна проверка':'Ошибка'}</span>
+      {schedules.filter(s=>['scheduled','running','failed','unknown','sent','cancelled'].includes(s.status)).map(s=><div key={s.id}>
+        <span>{destinations.find(x=>x.id===s.target)?.label||s.target} · {scheduleTime(s)} · версия {s.revision} · {{scheduled:'Отложен',running:'Отправляется',unknown:'Нужна проверка',failed:'Ошибка',sent:'Отправлен',cancelled:'Отменён'}[s.status]}</span>
         {s.error&&<small>{s.error}</small>}
-        {s.status==='scheduled'&&<>{button('Перенести',async()=>{field('target',s.target);await check();openSchedule(s.id);})}
+        {s.status==='scheduled'&&<>{button('Перенести',async()=>{const view=await check(s.target);if(!view.existingDelivery&&!view.plan.errors.length)openSchedule(s.id);})}
           {button('Отменить расписание',()=>cancelSchedule(s.id))}</>}
       </div>)}
       {operations.map(op=><div key={op.id}><span>{op.action==='delete'?'Удаление':'Обновление'} · требуется проверка</span>
@@ -665,12 +679,12 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
       {preview.plan.errors.filter(message=>!preview.plan.blockErrors?.some(issue=>issue.message===message))
         .map((message,index)=><p className="error" key={index}>{message}</p>)}
       {preview.plan.warnings.map((message,index)=><p className="help" key={index}>{message}</p>)}
-      {error&&!scheduleForm&&<p role="alert" className="error">{error}</p>}
+      {error&&!scheduleForm&&!deliveryConfirmation&&<p role="alert" className="error">{error}</p>}
       {(preview.deliveries||[]).map(d=><div className="connection" key={d.id}>
         <small>{d.target} · {d.status==='sent'?'Опубликовано':d.status==='unknown'?'Нужна проверка':d.status==='sending'?'Отправляется':'Отклонено'}</small>
-        {d.external_id&&<p>ID {d.external_id}</p>}
-        {d.status==='unknown'&&<>{button('Уже опубликовано',()=>resolveDelivery(d,true))}
-          {button('Проверил, не отправлено',()=>resolveDelivery(d,false))}</>}
+        {d.external_id&&<p>{telegramPostLink(d.target,d.external_id)?<a href={telegramPostLink(d.target,d.external_id)} target="_blank" rel="noreferrer">Открыть в Telegram ↗</a>:'ID '+d.external_id}</p>}
+        {d.status==='unknown'&&<>{button('Уже опубликовано',()=>setDeliveryConfirmation({delivery:d,sent:true,reference:''}))}
+          {button('Проверил, не отправлено',()=>setDeliveryConfirmation({delivery:d,sent:false,reference:''}))}</>}
       </div>)}
       <button onClick={()=>setPreview(null)}>← Назад</button>
       {preview.testAvailable&&button('Проверить в Telegram',async()=>{
@@ -689,6 +703,15 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
       <p>Будет отправлена сохранённая версия {state.current.revision}.</p>
       {error&&<p role="alert" className="error">{error}</p>}
       {button('Сохранить расписание',saveSchedule)} <button onClick={()=>{setScheduleForm(null);setScheduleEdit(null);}}>Отмена</button>
+    </div></div>}
+    {deliveryConfirmation&&<div role="dialog" aria-modal="true" aria-label="Проверка отправки" className="publish-dialog"><div className="panel">
+      <h3>Проверка отправки</h3>
+      <p>{deliveryConfirmation.sent?'Откройте канал и укажите ссылку на сообщение или его ID.':'Убедитесь, что сообщения нет в канале. После подтверждения можно будет отправить пост снова.'}</p>
+      {deliveryConfirmation.sent&&<label>Ссылка или ID сообщения<input autoFocus value={deliveryConfirmation.reference}
+        placeholder="https://t.me/…" onChange={e=>setDeliveryConfirmation({...deliveryConfirmation,reference:e.target.value})}/></label>}
+      {error&&<p role="alert" className="error">{error}</p>}
+      {button('Подтвердить',()=>resolveDelivery(deliveryConfirmation.delivery,deliveryConfirmation.sent,deliveryConfirmation.reference))}
+      <button onClick={()=>{setDeliveryConfirmation(null);setError('');}}>Отмена</button>
     </div></div>}
     {accessPanel}
   </section>;
