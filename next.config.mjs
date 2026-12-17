@@ -1,12 +1,15 @@
 import { withWorkflow } from 'workflow/next';
 
-const coverFiles = ['./cover/**/*', './node_modules/playwright-core/browsers.json', './node_modules/@sparticuz/chromium/bin/**/*'];
+const playwrightManifest = ['./node_modules/playwright-core/browsers.json'];
 const chromiumFiles = ['./node_modules/@sparticuz/chromium/bin/**/*'];
+const coverFiles = ['./cover/**/*', ...playwrightManifest, ...chromiumFiles];
 
 export default withWorkflow({
   agentRules: false,
   experimental: { agentUpgrade: false },
   outputFileTracingIncludes: {
+    // Shared server imports can initialize Playwright even on routes without a Chromium binary.
+    '/api/workspace/**': playwrightManifest,
     '/api/render-smoke': coverFiles,
     '/api/[[]...path[]]': coverFiles,
     '/api/dot/**': coverFiles,
