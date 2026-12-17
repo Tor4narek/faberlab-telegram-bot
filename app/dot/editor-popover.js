@@ -13,7 +13,7 @@ export default function EditorPopover({ anchor, onClose, label, children, classN
     function place() {
       if (!el || !anchor) return;
       const rect = anchor.getBoundingClientRect();
-      const width = Math.min(className.includes('blocks-popover') ? 440 : 260, window.innerWidth - 24);
+      const width = Math.min(className.includes('blocks-popover') ? 440 : className.includes('math-editor-popover') ? 340 : 260, window.innerWidth - 24);
       const spaceBelow = window.innerHeight - rect.bottom - 12;
       const spaceAbove = rect.top - 12;
       const above = spaceBelow < Math.min(el.scrollHeight, 280) && spaceAbove > spaceBelow;

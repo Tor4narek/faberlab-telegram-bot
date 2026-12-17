@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef } from 'react';
 import { blockLink, plainInline } from '../../lib/post-blocks.mjs';
+import katex from 'katex';
 
 const tags={bold:'strong',italic:'em',underline:'u',strikethrough:'s',code:'code',spoiler:'span',url:'a'};
 function nodeFor(v) {
@@ -8,12 +9,23 @@ function nodeFor(v) {
   if(Array.isArray(v)){const f=document.createDocumentFragment();v.forEach(x=>f.append(nodeFor(x)));return f;}
   if(!tags[v.type]){
     const el=document.createElement('span');el.contentEditable='false';el.className='inline-token';el.tabIndex=0;
-    el.dataset.faberInline=JSON.stringify(v);el.textContent=plainInline(v)||v.button?.text||'Вставка';return el;
+    el.dataset.faberInline=JSON.stringify(v);el.dataset.inlineType=v.type;
+    if(v.type==='mathematical_expression'){
+      try{el.innerHTML=katex.renderToString(v.expression||'',{throwOnError:true,trust:false,maxExpand:1000});}
+      catch{el.textContent=v.expression||'Формула';}
+    }else{
+      el.textContent=(v.type==='button'&&v.button?.icon?.text?v.button.icon.text+' ':'')+ (plainInline(v)||v.button?.text||'Вставка');
+      if(v.type==='button')el.classList.add('style-'+(v.button?.style||'default'));
+    }
+    return el;
   }
   const el=document.createElement(tags[v.type]);
   if(v.type==='spoiler')el.dataset.spoiler='true';
   if(v.type==='url')el.setAttribute('href',blockLink(v.url)||'');
   el.append(nodeFor(v.text));return el;
+}
+export function replaceInlineToken(element, value) {
+  element.replaceWith(nodeFor(value));
 }
 function readNode(n) {
   if(n.nodeType===3)return n.textContent;

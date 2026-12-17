@@ -1,7 +1,9 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { compileDocument, safeLink, plainBlocks } from '../../lib/post-document.mjs';
-import { mapEmbedUrl } from '../../lib/post-blocks.mjs';
+import { richButtonLink } from '../../lib/post-blocks.mjs';
+import { MapViewport } from './rich-block-controls';
+import './rich-block-controls.css';
 import DocumentAttachment from './document-attachment';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
@@ -37,7 +39,7 @@ function Inline({value}) {
     case 'code':return <code>{inner}</code>;
     case 'spoiler':return <InlineSpoiler>{inner}</InlineSpoiler>;
     case 'url':return safeLink(value.url)?<a href={safeLink(value.url)} target="_blank" rel="noreferrer">{inner}</a>:inner;
-    case 'button':return safeLink(value.button?.url)?<a className="tg-inline-button" href={safeLink(value.button.url)}>{value.button.text} ↗</a>:null;
+    case 'button':return <RichButton button={value.button} inline/>;
     case 'custom_emoji':return <span title={'Emoji '+value.custom_emoji_id}>{value.alternative_text}</span>;
     case 'date_time':return <time dateTime={new Date(value.unix_time*1000).toISOString()}>{new Date(value.unix_time*1000).toLocaleString('ru-RU')}</time>;
     case 'anchor_link':return <a href={'#tg-'+value.anchor_name}>{inner}</a>;
@@ -46,6 +48,25 @@ function Inline({value}) {
     case 'mathematical_expression':return <MathView expression={value.expression}/>;
     default:return inner;
   }
+}
+function RichButton({button:b,inline=false}) {
+  if(!b)return null;
+  const className=(inline?'tg-inline-button':'tg-rich-button')+' style-'+(b.style||'default');
+  const content=<><Inline value={b.text}/> <span aria-hidden="true">{b.copy_text?'▣':'↗'}</span></>;
+  if(b.copy_text)return <button type="button" className={className} onClick={()=>navigator.clipboard?.writeText(b.copy_text.text)}>{content}</button>;
+  const url=richButtonLink(b.url);
+  return url?<a className={className} href={url} target="_blank" rel="noreferrer">{content}</a>:<span className={className}>{content}</span>;
+}
+function Slides({blocks}) {
+  const [index,setIndex]=useState(0), current=Math.min(index,Math.max(0,blocks.length-1));
+  if(!blocks.length)return null;
+  return <div className="tg-slides-stage"><Block block={blocks[current]}/>
+    {blocks.length>1&&<>
+      <button type="button" aria-label="Предыдущий слайд" className="tg-slide-prev" disabled={!current} onClick={()=>setIndex(current-1)}>‹</button>
+      <button type="button" aria-label="Следующий слайд" className="tg-slide-next" disabled={current===blocks.length-1} onClick={()=>setIndex(current+1)}>›</button>
+      <span className="tg-slide-count">{current+1}/{blocks.length}</span>
+    </>}
+  </div>;
 }
 function MathView({expression}) {
   let html;try{html=katex.renderToString(expression||'',{throwOnError:true,trust:false});}catch{return <code>{expression}</code>;}
@@ -91,11 +112,13 @@ function Block({block:b}) {
   if (b.type==='mathematical_expression')return <div className="tg-formula"><MathView expression={b.expression}/></div>;
   if (b.type==='anchor')return <span id={'tg-'+b.name}/>;
   if (b.type==='details')return <details open={b.is_open}><summary><Inline value={b.summary}/></summary>{b.blocks.map((x,i)=><Block key={i} block={x}/>)}</details>;
-  if (b.type==='buttons')return <div className="tg-buttons"><div style={{justifyContent:b.align}}>{b.buttons.map((x,i)=><a key={i} href={safeLink(x.url)||undefined}>{x.text} ↗</a>)}</div></div>;
-  if (['collage','slideshow','album'].includes(b.type))return <figure className={'tg-'+b.type}><div>{b.blocks.map((x,i)=><Block key={i} block={x}/>)}</div>{cap}</figure>;
+  if (b.type==='buttons')return <div className="tg-buttons"><div className={'tg-rich-buttons-row '+(!b.align?'fill':'')}
+    style={{justifyContent:b.align||'stretch'}}>{b.buttons.map((x,i)=><RichButton key={i} button={x}/>)}</div></div>;
+  if (b.type==='slideshow')return <figure className="tg-slideshow"><Slides blocks={b.blocks}/>{cap}</figure>;
+  if (['collage','album'].includes(b.type))return <figure className={'tg-'+b.type}><div>{b.blocks.map((x,i)=><Block key={i} block={x}/>)}</div>{cap}</figure>;
   if (b.type==='map'){
-    const src=mapEmbedUrl({...b.location,zoom:b.zoom});
-    return <figure>{src&&<iframe title="Карта" loading="lazy" referrerPolicy="no-referrer" src={src} style={{width:'100%',height:Math.min(b.height,400),border:0}}/>}{cap}</figure>;
+    const value={...b.location,zoom:b.zoom,width:b.width,height:b.height};
+    return <figure><MapViewport value={value}/>{cap}</figure>;
   }
   if (b.type==='divider') return <hr/>;
   if (b.type==='blockquote'||b.type==='expandable_blockquote') {
@@ -104,7 +127,7 @@ function Block({block:b}) {
   }
   if (b.type==='list') return <div>{b.items.map((item,i)=><div className="tg-list" key={i}><span>{item.has_checkbox?(item.is_checked?'☑':'☐'):item.value?item.value+'.':'•'}</span><div>{item.blocks.map((x,j)=><Block key={j} block={x}/>)}</div></div>)}</div>;
   if (b.type==='table') return <div className={'tg-table'+(b.is_bordered?' bordered':'')+(b.is_striped?' striped':'')+(b.is_compact?' compact':'')}>
-    <table><tbody>{b.cells.map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j} style={{textAlign:c.align}}>{c.is_header?<strong><Inline value={c.text}/></strong>:<Inline value={c.text}/>}</td>)}</tr>)}</tbody></table>
+    <table><tbody>{b.cells.map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j} style={{textAlign:c.align,verticalAlign:c.valign}}>{c.is_header?<strong><Inline value={c.text}/></strong>:<Inline value={c.text}/>}</td>)}</tr>)}</tbody></table>
     {b.caption&&<div className="tg-caption"><Inline value={b.caption}/></div>}
   </div>;
   return null;

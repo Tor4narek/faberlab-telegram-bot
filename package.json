@@ -12,6 +12,7 @@
     "db:check": "node --env-file=.env.local scripts/check-db.mjs",
     "workspace:init": "node --env-file=.env.local scripts/init-workspace.mjs",
     "workspace:ui-test": "node scripts/check-workspace-editor.mjs",
+    "check:function-traces": "node scripts/check-function-traces.mjs",
     "predev": "node scripts/copy-editor-assets.mjs",
     "prebuild": "node scripts/copy-editor-assets.mjs",
     "prestart": "node scripts/copy-editor-assets.mjs"

@@ -109,5 +109,4 @@
   .workspace-editor-shell .post-editor-tools select { min-height: 32px; padding: 5px 8px; font-size: 12px; }
   .workspace-editor-shell .block-toolbar .tool-label { display: none; }
   .workspace-editor-shell .block-toolbar button:has(.tool-label) { width: 34px; padding: 7px; }
-  .workspace-editor-shell .editor-block:not(.selected):not(:focus-within) > .block-handle { display: none; }
 }

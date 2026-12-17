@@ -42,6 +42,8 @@
 .tg-cover{width:100%;height:auto;display:block;border-radius:8px;margin-bottom:8px}
 .tg-paragraph,.tg-heading{white-space:pre-wrap;margin:0 0 .85em}
 .tg-heading{font-size:1.2em;font-weight:700}
+.tg-heading.h1{font-size:19px}.tg-heading.h2{font-size:18px}.tg-heading.h3{font-size:17px}
+.tg-heading.h4{font-size:16px}.tg-heading.h5{font-size:15px}.tg-heading.h6{font-size:14px}
 .tg-device a{color:#6fbaff;text-decoration:none}
 .light .tg-device a{color:#1876b6}
 .tg-device blockquote{margin:8px 0;padding:4px 10px;border-left:3px solid #62a9db;background:#6fbaff16}
@@ -140,4 +142,15 @@
 .tg-inline-button,.tg-buttons a{display:inline-block;background:#365464;color:#fff!important;padding:5px 10px;border-radius:7px}
 .tg-collage>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
 .tg-album>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
-.tg-slideshow>div{max-height:500px;overflow:auto;scroll-snap-type:y mandatory}.tg-slideshow>div>*{scroll-snap-align:start}
+.tg-slides-stage{position:relative;overflow:hidden;border-radius:8px;background:#101820}
+.tg-slides-stage figure{margin:0}.tg-slides-stage img,.tg-slides-stage video{max-height:500px;object-fit:contain}
+.tg-slides-stage .tg-slide-prev,.tg-slides-stage .tg-slide-next{position:absolute;top:50%;transform:translateY(-50%);width:36px;height:36px;min-height:0;padding:0;border:1px solid #ffffff55;border-radius:50%;background:#17232bbd;color:white;font-size:26px}
+.tg-slide-prev{left:10px}.tg-slide-next{right:10px}.tg-slide-count{position:absolute;right:10px;bottom:10px;padding:3px 8px;border-radius:20px;background:#17232bbd;color:white;font-size:12px}
+.tg-rich-buttons-row{align-items:center;flex-wrap:wrap}
+.tg-rich-button,.tg-inline-button{border:0;border-radius:18px;background:#ffffff20;color:inherit!important;padding:5px 16px;font-weight:600;text-align:center}
+.tg-rich-button{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:28px;text-decoration:none}
+.tg-rich-buttons-row.fill .tg-rich-button{flex:1}
+.tg-rich-button.style-primary,.tg-inline-button.style-primary{background:#2f6ea5;color:#fff!important}
+.tg-rich-button.style-success,.tg-inline-button.style-success{background:#76cc6e22;color:#76cc6e!important}
+.tg-rich-button.style-danger,.tg-inline-button.style-danger{background:#ff7c7622;color:#ff7c76!important}
+.tg-device .rich-map-tiles img{width:auto;border-radius:0}

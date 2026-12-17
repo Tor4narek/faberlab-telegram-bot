@@ -24,6 +24,7 @@ async function fillMarkdown(text){
 }
 page.on('pageerror',e=>errors.push(e.message));
 await page.route('https://www.openstreetmap.org/**',route=>route.fulfill({body:'Карта',contentType:'text/plain'}));
+await page.route('https://tile.openstreetmap.org/**',route=>route.fulfill({body:png,contentType:'image/png'}));
 await page.route('**/api/**',async route=>{
   const req=route.request(),path=new URL(req.url()).pathname,reply=(json,status=200)=>route.fulfill({json,status});
   if(path==='/api/dot/me')return reply({role:'editor'});
@@ -171,7 +172,47 @@ try{
     if(entry.key.startsWith('heading')||['paragraph','pullquote','footer'].includes(entry.key)){
       await page.locator('.editor-block.selected').last().locator('[data-inline-editor]').first().fill('Текст блока');
     }
-    if(entry.key==='code')await page.getByRole('textbox',{name:'Код'}).last().fill('const value = 1;');
+    if(entry.key==='code'){
+      await page.getByRole('textbox',{name:'Код'}).last().fill('const value = 1;');
+      await page.getByLabel('Выбрать язык блока кода').last().selectOption('js');
+    }
+    if(entry.key==='math'){
+      const formula=page.getByRole('dialog',{name:'Формула'});
+      await formula.getByLabel('Код формулы').fill('x^2');
+      await formula.getByRole('button',{name:'Готово'}).click();
+      await page.getByRole('button',{name:'Изменить формулу'}).last().waitFor();
+    }
+    if(entry.key==='map'){
+      const map=page.getByRole('dialog',{name:'Карта'});
+      await map.getByText('Координаты и масштаб').click();
+      await map.getByLabel('Широта').fill('55.8');
+      await map.getByRole('button',{name:'Квадрат'}).click();
+      await map.getByRole('button',{name:'Вставить'}).click();
+      await page.locator('.block-map').last().getByRole('img',{name:'Предпросмотр карты'}).waitFor();
+    }
+    if(['buttons','button'].includes(entry.key)){
+      const buttons=page.getByRole('dialog',{name:'Кнопки в посте'});
+      await buttons.getByLabel('Текст',{exact:true}).fill('Подробнее');
+      await buttons.getByLabel('Ссылка').fill('https://example.com/info');
+      if(entry.key==='buttons'){
+        await buttons.getByRole('button',{name:'Синяя'}).click();
+        await buttons.getByRole('button',{name:/Ещё кнопка/}).click();
+        await buttons.getByLabel('Текст',{exact:true}).fill('Код');
+        await buttons.getByRole('button',{name:'Копирует текст'}).click();
+        await buttons.getByLabel('Текст для копирования').fill('FABER');
+      }
+      await buttons.getByRole('button',{name:'Готово'}).click();
+      await page.locator('.block-buttons').last().getByRole('button',{name:/Подробнее/}).waitFor();
+    }
+    if(entry.key==='quote'){
+      const quote=page.locator('.block-type-blockquote').last();
+      const text=quote.getByRole('textbox',{name:'Текст',exact:true}).first();
+      await text.fill('Цитата');await text.press('End');await text.press('Enter');
+      await quote.getByRole('textbox',{name:'Текст',exact:true}).last().press('Enter');
+      const focused=page.locator('[contenteditable="true"]:focus');
+      assert.equal(await focused.evaluate(el=>el.closest('.editor-block').parentElement.classList.contains('block-page')),true,'Выход из цитаты');
+      await focused.fill('После цитаты');
+    }
     assert.equal(await page.locator('.block-editor [role="alert"]').count(),0,entry.key);
   }
   // Every inserted top-level block can be moved, copied and removed.
@@ -181,6 +222,7 @@ try{
   const originalOrder=await blockOrder();
   const undo=()=>page.getByRole('button',{name:'Отменить',exact:true}).click();
   async function blockAction(id,label){
+    await page.locator(`[data-block-id="${id}"]`).hover({position:{x:1,y:2}});
     const handle=page.locator(`[data-block-id="${id}"] > .block-handle > .block-drag-handle`);
     await handle.click({button:'right'});
     await page.getByRole('dialog',{name:'Действия с блоком'}).getByRole('button',{name:label,exact:true}).click();
@@ -213,7 +255,7 @@ try{
   await list.locator('.block-list').waitFor();await items.nth(1).press('Shift+Tab');
   await list.locator('.block-list').waitFor({state:'detached'});await items.nth(1).press('Alt+ArrowUp');
   assert.equal(await items.first().innerText(),'Второй');
-  assert.ok(await page.getByTitle('Предпросмотр карты').count());
+  assert.ok(await page.getByRole('img',{name:'Предпросмотр карты'}).count());
   await page.getByRole('button',{name:/Настройки поста/}).click();
   assert.equal(await page.getByLabel('Хэштеги',{exact:true}).count(),0);
   assert.equal(await page.getByLabel('Подпись',{exact:true}).count(),0);
@@ -241,11 +283,24 @@ try{
     const count=await page.locator('.block-media img').count();
     await page.getByRole('button',{name:/Блоки/}).click();await command(label).click();
     await selectPhoto(()=>page.getByRole('button',{name:'＋ Медиа'}).last().click(),2);
-    await page.locator('.block-media img').nth(count+1).waitFor();
+    await page.locator('.block-media img').nth(count+1).waitFor({state:'attached'});
+    if(label==='Слайд-шоу'){
+      const slideshow=page.locator('.group-slideshow').last();
+      await slideshow.getByRole('button',{name:'Следующее медиа'}).click();
+      assert.equal(await slideshow.locator('.block-group-item:visible').count(),1,'Один слайд виден');
+      await slideshow.getByRole('button',{name:'Предыдущее медиа'}).click();
+    }
+  }
+  if(screenshots){
+    for(const type of ['blockquote','details','pullquote','table','map','buttons','pre','mathematical_expression','photo','collage','slideshow']){
+      const block=page.locator('.block-type-'+type).first();
+      if(await block.count())await block.screenshot({path:join(screenshots,'block-'+type+'.png')});
+    }
   }
   const mediaCount=await page.locator('.block-media img').count();
   await page.getByRole('textbox',{name:'Подпись медиа'}).first().fill('Подпись сохраняется');
   const replaced=page.waitForResponse(r=>r.url().endsWith('/api/workspace/v1/media')&&r.request().method()==='POST');
+  await page.getByRole('button',{name:'Настроить медиа'}).first().click();
   await selectPhoto(()=>page.getByRole('button',{name:'Заменить файл'}).first().click());await replaced;
   assert.equal(await page.locator('.block-media img').count(),mediaCount);
   await page.getByRole('button',{name:'Сохранить',exact:true}).click();
@@ -267,7 +322,7 @@ try{
   await page.getByRole('button',{name:'Вид в Telegram',exact:true}).click();
   const bubble=page.locator('.post-preview .tg-bubble');await bubble.waitFor();
   for(const selector of ['.tg-heading','.tg-paragraph','pre','blockquote','.tg-expandable-quote','hr','details','footer',
-    '.tg-pullquote','.tg-table.bordered','iframe[title="Карта"]','.tg-buttons a','.tg-formula',
+    '.tg-pullquote','.tg-table.bordered','.rich-map-viewport[role="img"]','.tg-buttons a','.tg-formula',
     '.tg-inline-button','figure img','.tg-album','.tg-collage','.tg-slideshow'])
     assert.ok(await bubble.locator(selector).count(),'Нет в предпросмотре '+selector);
   await bubble.getByRole('button',{name:'Показать полностью'}).click();
@@ -276,7 +331,11 @@ try{
   await page.locator('.block-editor').waitFor();
   await page.getByRole('button',{name:/Блоки/}).click();await command('Таблица').click();
   await page.getByRole('textbox',{name:'Ячейка 2-2'}).last().fill('Ячейка');
-  await page.getByRole('button',{name:'＋ Строка'}).last().click();
+  await page.getByRole('button',{name:'Добавить строку'}).last().click();
+  await page.getByRole('button',{name:'Настройки таблицы'}).last().click();
+  const tableSettings=page.getByRole('dialog',{name:'Настройки таблицы'});
+  await tableSettings.getByLabel('Полосы').check();
+  await tableSettings.getByRole('button',{name:'Готово'}).click();
   await page.getByRole('button',{name:/Блоки/}).click();await command('Сворачиваемый блок').click();
   await page.getByRole('textbox',{name:'Текст',exact:true}).last().fill('Вложенный текст');
   await page.getByRole('button',{name:'Markdown',exact:true}).click();

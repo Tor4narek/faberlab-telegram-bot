@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { catalog, createBlock, blockId, cloneBlock, importMarkdown, plainInline, blockLink, numberFootnotes, mapEmbedUrl } from '../../lib/post-blocks.mjs';
-import InlineEditor, { inlineCommand } from './block-inline';
+import { catalog, createBlock, blockId, cloneBlock, importMarkdown, plainInline, blockLink, richButtonLink, numberFootnotes } from '../../lib/post-blocks.mjs';
+import InlineEditor, { inlineCommand, replaceInlineToken } from './block-inline';
 import EmojiLibrary from './emoji-library';
 import MediaToEmoji from './media-to-emoji';
 import EditorPopover from './editor-popover';
@@ -10,9 +10,10 @@ import FilePicker from './file-picker';
 import DocumentAttachment from './document-attachment';
 import { prepareImage, audioInfo, removeBackground, videoAsAnimation, mediaType } from './media-client';
 import { zonedDateTime, localDateTime } from '../../lib/time-zone.mjs';
-import katex from 'katex';
+import { MathPreview, MathBlock, CodeBlock, MapBlock, ButtonsBlock } from './rich-block-controls';
 import 'katex/dist/katex.min.css';
 import './block-editor.css';
+import './rich-block-controls.css';
 
 const copy=structuredClone;
 const mediaGroups=['gallery','collage','slideshow'];
@@ -36,32 +37,104 @@ function Field({label,value,onChange,options,type='text',min,max,step}) {
     <select value={value??''} onChange={e=>onChange(e.target.value)}>{options.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select>:
     <input type={type} min={min} max={max} step={step} value={value??''} onChange={e=>onChange(type==='number'?Number(e.target.value):e.target.value)}/>}</label>;
 }
-function MathPreview({expression}) {
-  const html=useMemo(()=>{try{return katex.renderToString(expression||'\\square',{throwOnError:true,trust:false,output:'htmlAndMathml'});}catch(e){return null;}},[expression]);
-  return html?<div className="block-math" dangerouslySetInnerHTML={{__html:html}}/>:<p role="alert">Проверьте синтаксис LaTeX</p>;
-}
 function TableBlock({block:b,change,editToken,caption}) {
-  const [cell,setCell]=useState([0,0]);
+  const [cell,setCell]=useState([0,0]),[settings,setSettings]=useState(null);
   const row=Math.min(cell[0],b.rows.length-1),col=Math.min(cell[1],b.rows[0].length-1);
   const mutate=fn=>{const rows=copy(b.rows);fn(rows);change(b.id,{rows});};
   const move=(a,i,n)=>{if(i+n>=0&&i+n<a.length)a.splice(i+n,0,a.splice(i,1)[0]);};
   const blank=()=>({text:'',header:false,align:'left'});
-  return <div className="block-table"><div className="block-table-scroll"><table><tbody>{b.rows.map((r,i)=><tr key={i}>
-    {r.map((c,j)=><td key={j} className={c.header?'header':''}><InlineEditor value={c.text} label={'Ячейка '+(i+1)+'-'+(j+1)} align={c.align}
+  return <div className={'block-table'+(b.bordered?' bordered':'')+(b.striped?' striped':'')+(b.compact?' compact':'')}>
+    <div className="block-table-body"><div className="block-table-scroll"><table><tbody>{b.rows.map((r,i)=><tr key={i}>
+    {r.map((c,j)=><td key={j} style={{verticalAlign:c.valign||'top'}} className={(c.header?'header ':'')+(row===i&&col===j?'current-cell':'')}><InlineEditor value={c.text} label={'Ячейка '+(i+1)+'-'+(j+1)} align={c.align}
       onTokenEdit={editToken} onFocus={()=>setCell([i,j])} onChange={v=>mutate(a=>a[i][j].text=v)}/>
-      <div className="cell-tools"><button type="button" title="Заголовочная ячейка" onClick={()=>{setCell([i,j]);mutate(a=>a[i][j].header=!a[i][j].header);}}>H</button>
-      <select aria-label="Выравнивание ячейки" value={c.align||'left'} onChange={e=>mutate(a=>a[i][j].align=e.target.value)}><option value="left">Лево</option><option value="center">Центр</option><option value="right">Право</option></select></div>
     </td>)}</tr>)}</tbody></table></div>
+      <button type="button" className="table-add-column" aria-label="Добавить столбец" title="Добавить столбец" disabled={b.rows[0].length>=20}
+        onClick={()=>{mutate(a=>a.forEach(r=>r.push(blank())));setCell([row,b.rows[0].length]);}}><EditorIcon name="plus"/></button>
+    </div>
+    <button type="button" className="table-add-row" aria-label="Добавить строку" title="Добавить строку" disabled={b.rows.length>=100}
+      onClick={()=>{mutate(a=>a.push(a[0].map(blank)));setCell([b.rows.length,col]);}}><EditorIcon name="plus"/></button>
+    <div className="block-table-quick">
+      <button type="button" aria-expanded={!!settings} onClick={e=>setSettings(e.currentTarget)}><EditorIcon name="settings"/> Настройки таблицы</button>
+    </div>
+    {settings&&<EditorPopover anchor={settings} onClose={()=>setSettings(null)} label="Настройки таблицы" className="table-settings-popover">
+    <strong>Настройки таблицы</strong>
+    <div className="cell-tools"><button type="button" aria-pressed={!!b.rows[row][col].header} onClick={()=>mutate(a=>a[row][col].header=!a[row][col].header)}>Заголовок</button>
+      <select aria-label="Выравнивание ячейки" value={b.rows[row][col].align||'left'} onChange={e=>mutate(a=>a[row][col].align=e.target.value)}><option value="left">Лево</option><option value="center">Центр</option><option value="right">Право</option></select></div>
+    <label>По вертикали <select aria-label="Вертикальное выравнивание" value={b.rows[row][col].valign||'top'} onChange={e=>mutate(a=>a[row][col].valign=e.target.value)}>
+      <option value="top">Сверху</option><option value="middle">Посередине</option><option value="bottom">Снизу</option></select></label>
     <small>Выбрана ячейка {row+1}–{col+1}</small>
     <div className="block-actions">
-      <button onClick={()=>{mutate(a=>a.splice(row+1,0,a[0].map(blank)));setCell([row+1,col]);}}>＋ Строка</button>
-      <button onClick={()=>{mutate(a=>a.forEach(r=>r.splice(col+1,0,blank())));setCell([row,col+1]);}}>＋ Столбец</button>
+      {[-1,1].map(n=><button type="button" key={'ir'+n} disabled={b.rows.length>=100} onClick={()=>{
+        const at=row+(n>0?1:0);mutate(a=>a.splice(at,0,a[0].map(blank)));setCell([at,col]);
+      }}>{n<0?'Строка выше':'Строка ниже'}</button>)}
+      {[-1,1].map(n=><button type="button" key={'ic'+n} disabled={b.rows[0].length>=20} onClick={()=>{
+        const at=col+(n>0?1:0);mutate(a=>a.forEach(r=>r.splice(at,0,blank())));setCell([row,at]);
+      }}>{n<0?'Столбец слева':'Столбец справа'}</button>)}
       <button disabled={b.rows.length<2} onClick={()=>{mutate(a=>a.splice(row,1));setCell([Math.max(0,row-1),col]);}}>− Строка</button>
       <button disabled={b.rows[0].length<2} onClick={()=>{mutate(a=>a.forEach(r=>r.splice(col,1)));setCell([row,Math.max(0,col-1)]);}}>− Столбец</button>
       {[-1,1].map(n=><button key={'r'+n} disabled={row+n<0||row+n>=b.rows.length} onClick={()=>{mutate(a=>move(a,row,n));setCell([row+n,col]);}}>Строка {n<0?'↑':'↓'}</button>)}
       {[-1,1].map(n=><button key={'c'+n} disabled={col+n<0||col+n>=b.rows[0].length} onClick={()=>{mutate(a=>a.forEach(r=>move(r,col,n)));setCell([row,col+n]);}}>Столбец {n<0?'←':'→'}</button>)}
     </div>
     {['bordered','striped','compact'].map((k,i)=><label key={k}><input type="checkbox" checked={!!b[k]} onChange={e=>change(b.id,{[k]:e.target.checked})}/> {['Границы','Полосы','Компактно'][i]}</label>)}
+    <button type="button" onClick={()=>setSettings(null)}>Готово</button>
+    </EditorPopover>}
+    {caption}
+  </div>;
+}
+function MediaBlock({block:b,change,replace,removeBackground,convert,upload,toggleAnimation,caption}) {
+  const [editing,setEditing]=useState(false),isVisual=['photo','video','animation'].includes(b.type);
+  const src='/api/workspace/v1/media/'+b.assetId;
+  return <div className="block-media">
+    <div className="block-media-frame">
+      {b.assetId&&(b.type==='photo'?<img src={src} alt="Фото" onClick={()=>setEditing(!editing)}/>:
+        b.type==='audio'?<audio controls src={src}/>:
+        ['video','animation'].includes(b.type)?<video controls={b.type==='video'} autoPlay={b.type==='animation'} muted={b.type==='animation'} loop={b.type==='animation'} src={src}/>:
+        <DocumentAttachment assetId={b.assetId} filename={b.filename} byteSize={b.byteSize}/>)}
+      <button type="button" className="block-media-settings" aria-expanded={editing}
+        onClick={()=>setEditing(!editing)}><EditorIcon name="settings"/>{editing?'Закрыть':'Настроить медиа'}</button>
+    </div>
+    {editing&&<div className="block-media-controls block-context-panel">
+      <div className="block-actions">
+        <button type="button" onClick={replace}>{b.assetId?'Заменить файл':'Загрузить файл'}</button>
+        {b.type==='photo'&&<button type="button" onClick={removeBackground}>Удалить фон</button>}
+        {convert&&<button type="button" onClick={convert}>Создать эмодзи</button>}
+        {b.originalAssetId&&b.type==='photo'&&<button type="button" onClick={()=>change(b.id,{assetId:b.originalAssetId,originalAssetId:null})}>Вернуть исходник</button>}
+      </div>
+      {['video','animation'].includes(b.type)&&<label><input type="checkbox" checked={b.type==='animation'} onChange={e=>toggleAnimation(b,e.target.checked)}/> Как GIF</label>}
+      {isVisual&&<label><input type="checkbox" checked={!!b.spoiler} onChange={e=>change(b.id,{spoiler:e.target.checked})}/> Спойлер</label>}
+      {b.type==='audio'&&<>
+        <div className="block-property-grid">{['title','artist','album'].map((k,i)=><Field key={k} label={['Название','Исполнитель','Альбом'][i]} value={b.audio?.[k]}
+          onChange={v=>change(b.id,{audio:{...b.audio,[k]:v}},b.id+':'+k)}/>)}</div>
+        {b.audio?.coverAssetId&&<img className="audio-cover-thumb" src={'/api/workspace/v1/media/'+b.audio.coverAssetId} alt="Обложка аудио"/>}
+        <FilePicker title="Обложка аудио" action={b.audio?.coverAssetId?'Заменить обложку':'Выбрать обложку'}
+          accept="image/png,image/jpeg,image/webp" attached={!!b.audio?.coverAssetId} onFile={upload}/>
+        {b.audio?.coverAssetId&&<button type="button" onClick={()=>change(b.id,{audio:{...b.audio,coverAssetId:null}})}>Убрать обложку</button>}
+        <label><input type="checkbox" checked={!!b.audio?.includeAlbum} onChange={e=>change(b.id,{audio:{...b.audio,includeAlbum:e.target.checked}})}/> Добавить альбом в подпись</label>
+      </>}
+    </div>}
+    {caption}
+  </div>;
+}
+function MediaGroup({block:b,renderBlock,onAdd,onMove,onUngroup,onMode,onReorder,caption}) {
+  const [index,setIndex]=useState(0),last=Math.max(0,b.children.length-1),current=Math.min(index,last);
+  return <div className={'block-media-group group-'+b.type}>
+    <div className="block-group-stage">{b.children.map((child,i)=><div className="block-group-item" key={child.id}
+      hidden={b.type==='slideshow'&&i!==current}>{renderBlock(child,b.id,true)}</div>)}
+      {b.type==='slideshow'&&b.children.length>1&&<>
+        <button type="button" className="group-nav prev" aria-label="Предыдущее медиа" disabled={current===0} onClick={()=>setIndex(current-1)}>‹</button>
+        <button type="button" className="group-nav next" aria-label="Следующее медиа" disabled={current===last} onClick={()=>setIndex(current+1)}>›</button>
+        <span className="group-counter">{current+1}/{last+1}</span>
+      </>}
+    </div>
+    <div className="block-group-actions"><button type="button" onClick={onAdd}>＋ Медиа</button>
+      <button type="button" onClick={onMove}>Добавить из документа</button>
+      {b.type!=='gallery'&&<button type="button" onClick={()=>{onMode(b.type==='collage'?'slideshow':'collage');setIndex(0);}}>
+        {b.type==='collage'?'Слайд-шоу':'Коллаж'}</button>}
+      {b.type==='slideshow'&&b.children.length>1&&<>
+        <button type="button" disabled={!current} onClick={()=>{onReorder(current,current-1);setIndex(current-1);}}>Слайд раньше</button>
+        <button type="button" disabled={current===last} onClick={()=>{onReorder(current,current+1);setIndex(current+1);}}>Слайд позже</button>
+      </>}
+      <button type="button" onClick={onUngroup}>Разъединить группу</button></div>
     {caption}
   </div>;
 }
@@ -181,7 +254,17 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     if(el){el.focus();const range=document.createRange();range.selectNodeContents(el);range.collapse(false);s.removeAllRanges();s.addRange(range);return true;}
     return false;
   }
-  function openMenu(where={id:active,position:'after'},anchor=null){
+  function openMenu(where=null,anchor=null){
+    if(!where){
+      const all=locations(current.current.blocks);
+      let found=all.find(x=>x.b.id===active);
+      while(found?.parent){
+        const parent=all.find(x=>x.b.id===found.parent||x.b.items?.some(i=>i.id===found.parent));
+        if(!parent)break;
+        found=parent;
+      }
+      where={id:found?.b.id||active,position:'after'};
+    }
     rememberSelection();
     if(!anchor&&where.slash){
       const selection=window.getSelection();
@@ -252,6 +335,8 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     if(!block||!['paragraph','heading','footer','pullquote','pre'].includes(block.type))return;
     if(plainInline(block.text).trim()||plainInline(block.credit).trim())return;
     const next=copy(current.current),found=locations(next.blocks).find(x=>x.b.id===id);
+    // A container needs an editable paragraph even when its body is empty.
+    if(found.parent&&found.siblings.length===1)return;
     // Keep an editable paragraph when the document would otherwise be empty.
     if(found.siblings===next.blocks&&next.blocks.length===1){
       if(found.b.type!=='paragraph'){
@@ -309,8 +394,9 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
       const r=scroller.getBoundingClientRect(),edge=48;
       const delta=t.y<r.top+edge?-Math.ceil((r.top+edge-t.y)/4):
         t.y>r.bottom-edge?Math.ceil((t.y-r.bottom+edge)/4):0;
-      if(delta){scroller.scrollTop+=Math.max(-20,Math.min(20,delta));showDropTarget(t);}
+      if(delta){scroller.scrollTop+=Math.max(-20,Math.min(20,delta));t.dirty=true;}
     }
+    if(t.dirty){t.dirty=false;showDropTarget(t);if(t.ghost)t.ghost.style.transform=`translate3d(0,${t.y-t.startY}px,0)`;}
     t.frame=requestAnimationFrame(()=>dragScroll(t));
   }
   // The lifted preview follows the pointer while the original block keeps its place.
@@ -328,7 +414,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
       el.removeAttribute('id');el.removeAttribute('data-block-id');el.removeAttribute('data-inline-editor');
     });
     t.grab=Math.max(0,Math.min(t.startY-rect.top,Math.min(rect.height,220)));
-    Object.assign(ghost.style,{left:rect.left+'px',width:rect.width+'px',top:(t.y-t.grab)+'px'});
+    Object.assign(ghost.style,{left:rect.left+'px',width:rect.width+'px',top:(t.startY-t.grab)+'px'});
     document.body.appendChild(ghost);t.ghost=ghost;document.body.classList.add('is-block-dragging');
   }
   function pointerStart(e,id){
@@ -343,9 +429,9 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     const t=pointerDrag.current;if(!t||t.pointerId!==e.pointerId)return;
     t.x=e.clientX;t.y=e.clientY;
     if(!t.started&&Math.hypot(t.x-t.startX,t.y-t.startY)>=5){
-      t.started=true;liftBlock(t);setDrag(t.id);setFloating(null);dragScroll(t);
+      t.started=true;t.dirty=true;liftBlock(t);setDrag(t.id);setFloating(null);dragScroll(t);
     }
-    if(t.started){e.preventDefault();if(t.ghost)t.ghost.style.top=(t.y-t.grab)+'px';showDropTarget(t);}
+    if(t.started){e.preventDefault();t.dirty=true;}
   }
   function pointerEnd(e,cancel=false){
     const t=pointerDrag.current;if(!t||t.pointerId!==e.pointerId)return;
@@ -364,6 +450,14 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
   }
   function splitBlock(id,before,after){
     const next=copy(current.current),found=locations(next.blocks).find(x=>x.b.id===id);if(!found)return;
+    const parent=locations(next.blocks).find(x=>x.b.id===found.parent);
+    if(found.b.type==='paragraph'&&!plainInline(before)&&!plainInline(after)&&parent&&
+      ['blockquote','expandable_blockquote','details'].includes(parent.b.type)&&found.index===found.siblings.length-1){
+      if(found.siblings.length>1)found.siblings.splice(found.index,1);
+      const paragraph=createBlock('paragraph');
+      parent.siblings.splice(parent.index+1,0,paragraph);
+      focusAfter.current=paragraph.id;setActive(paragraph.id);commit(next);return;
+    }
     found.b.text=before;const b=createBlock('paragraph');b.text=after;
     found.siblings.splice(found.index+1,0,b);focusAfter.current=b.id;setActive(b.id);commit(next);
   }
@@ -532,6 +626,8 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     const old=element?JSON.parse(element.dataset.faberInline):null;
     const range=savedRange.current,selected=range&&!range.collapsed&&root.current?.contains(range.startContainer)?range.toString():'';
     setTokenDialog({type,text:old?.button?.text||old?.text||(['inlineButton','section','link'].includes(type)&&selected)||(type==='link'?'':type==='section'?'К разделу':type==='footnote'?'1':type==='emoji'?'✨':'Открыть'),url:old?.button?.url||'https://',
+      buttonAction:old?.button?.action|| (old?.button?.copyText?'copy':'url'),buttonCopy:old?.button?.copyText||'',
+      buttonStyle:old?.button?.style||'',buttonIcon:old?.button?.icon||null,
       target:old?.anchor_name||'',anchorLabel:'',date:localDateTime(old?.unix_time?new Date(old.unix_time*1000):new Date(),zone),zone,format:old?.date_time_format||'dT',expression:old?.expression||(type==='math'&&selected)||'x^2',
       note:old?.reference_name?plainInline(locations(current.current.blocks).find(x=>x.b.name===old.reference_name)?.b.text):''});
   }
@@ -540,7 +636,13 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     try{
       if(d.type==='emoji')token=d.art?d.art.flatMap((r,i)=>i?['\n',...r]:r):d.customId?{type:'custom_emoji',custom_emoji_id:d.customId,alternative_text:d.text}:d.text;
       if(d.type==='link'){if(!blockLink(d.url))throw Error('Проверьте адрес ссылки');token={type:'url',text:d.text||d.url,url:d.url};}
-      if(d.type==='inlineButton'){if(!d.text||!blockLink(d.url))throw Error('Проверьте текст и ссылку');token={type:'button',button:{text:d.text,url:d.url}};}
+      if(d.type==='inlineButton'){
+        if(!d.text?.trim()||d.text.length>64||(d.buttonAction==='copy'?!d.buttonCopy?.trim()||d.buttonCopy.length>256:!richButtonLink(d.url)))
+          throw Error('Проверьте текст и действие кнопки');
+        token={type:'button',button:{text:d.text,url:d.buttonAction==='copy'?'':d.url,
+          ...(d.buttonAction==='copy'?{action:'copy',copyText:d.buttonCopy}:{}),
+          ...(d.buttonStyle?{style:d.buttonStyle}:{}),...(d.buttonIcon?{icon:d.buttonIcon}:{})}};
+      }
       if(d.type==='section'){
         if(!d.target)throw Error('Выберите раздел или создайте якорь');
         let target=d.target;
@@ -565,8 +667,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
       }
       if(token&&tokenElement.current?.isConnected){
         const el=tokenElement.current,editor=el.closest('[data-inline-editor]');
-        if(typeof token==='string')el.replaceWith(document.createTextNode(token));
-        else {el.dataset.faberInline=JSON.stringify(token);el.textContent=plainInline(token)||token.button?.text||'Вставка';}
+        replaceInlineToken(el,token);
         editor?.dispatchEvent(new Event('input',{bubbles:true}));
       }else if(token){
         if(restoreSelection())inlineCommand('insert',token);
@@ -594,6 +695,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     onMouseDown={e=>e.preventDefault()} onClick={()=>{setToolMenu(null);format(cmd);}}>{expanded?formatLabels[cmd]:label}</button>);
   function editable(b,field='text',label='Текст',className='') {
     return <InlineEditor value={b[field]??''} label={label} className={className} align={b.align}
+      placeholder={field==='credit'?'Автор':field==='caption'?label:b.type==='heading'?'Заголовок':b.type==='footer'?'Подвал: мелкий текст в конце поста':'Введите текст'}
       onTokenEdit={editToken}
       onPasteMarkdown={(source,before,after)=>pasteMarkdown(b,field,source,before,after)}
       onSplit={field==='text'&&['paragraph','heading','footer','pullquote'].includes(b.type)?(a,c)=>splitBlock(b.id,a,c):undefined}
@@ -611,22 +713,23 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
   function nested(b){return <div className="block-nested">{(b.children||[]).map(x=>renderBlock(x,b.id))}
     <button type="button" className="block-add-nested" onClick={e=>openMenu({id:b.id,position:'inside'},e.currentTarget)}>＋ Добавить внутрь</button></div>;}
   function updateList(b,fn){const next=copy(b.items);fn(next);changeBlock(b.id,{items:next});}
-  function renderBody(b) {
+  function renderBody(b,inMediaGroup=false) {
     if(['paragraph','heading','footer','pullquote','reference'].includes(b.type))return <>
       {b.type==='reference'&&<small>Сноска</small>}
       {editable(b,'text','Текст',b.type==='heading'?'block-h'+b.size:'')}
       {b.type==='pullquote'&&editable(b,'credit','Автор цитаты','block-credit')}
     </>;
     if(b.type==='divider')return <hr/>;
-    if(b.type==='pre')return <><Field label="Язык" value={b.language} onChange={v=>changeBlock(b.id,{language:v},b.id+':lang')}/>
-      <textarea className="block-code" aria-label="Код" value={b.text} onChange={e=>changeBlock(b.id,{text:e.target.value},b.id+':code')}/></>;
-    if(b.type==='mathematical_expression')return <><Field label="LaTeX" value={b.expression} onChange={v=>changeBlock(b.id,{expression:v},b.id+':math')}/><MathPreview expression={b.expression}/></>;
+    if(b.type==='pre')return <CodeBlock block={b} change={changeBlock}/>;
+    if(b.type==='mathematical_expression')return <MathBlock block={b} change={changeBlock} remove={()=>operate(b.id,'delete')}/>;
     if(['blockquote','expandable_blockquote','details'].includes(b.type))return <div className={'block-container '+b.type}>
-      {b.type==='details'?<><label className="block-field">Заголовок <input value={plainInline(b.summary)} onChange={e=>changeBlock(b.id,{summary:e.target.value},b.id+':summary')}/></label>
-        <label><input type="checkbox" checked={!!b.open} onChange={e=>changeBlock(b.id,{open:e.target.checked})}/> Открыт по умолчанию</label>
-        <button type="button" aria-expanded={!collapsed[b.id]} onClick={()=>setCollapsed(old=>({...old,[b.id]:!old[b.id]}))}>
-          {collapsed[b.id]?'Развернуть в редакторе':'Свернуть в редакторе'}</button></>:
-        <small>{b.type==='blockquote'?'Цитата':'Свёрнутая цитата'}</small>}
+      {b.type==='details'&&<div className="block-details-head">
+        <button type="button" className={'block-details-toggle'+(collapsed[b.id]?' is-collapsed':'')} aria-expanded={!collapsed[b.id]}
+          aria-label={collapsed[b.id]?'Развернуть в редакторе':'Свернуть в редакторе'}
+          onClick={()=>setCollapsed(old=>({...old,[b.id]:!old[b.id]}))}><EditorIcon name="down"/></button>
+        <InlineEditor value={b.summary} label="Заголовок" placeholder="Название" onFocus={()=>setActive(b.id)}
+          onChange={v=>changeBlock(b.id,{summary:v},b.id+':summary')} onTokenEdit={editToken}/>
+      </div>}
       {(!collapsed[b.id]||b.type!=='details')&&nested(b)}
       {b.type!=='details'&&editable(b,'credit','Автор цитаты','block-credit')}
     </div>;
@@ -649,58 +752,26 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
       <button type="button" onClick={()=>updateList(b,a=>a.push({id:blockId(),text:'',checked:false,children:[]}))}>＋ Пункт</button>
     </div>;
     if(b.type==='table')return <TableBlock block={b} change={changeBlock} editToken={editToken} caption={editable(b,'caption','Подпись таблицы','block-credit')}/>;
-    if(b.type==='map')return <div className="block-property-grid">
-      {[['latitude','Широта',-90,90,.000001],['longitude','Долгота',-180,180,.000001],['zoom','Масштаб',0,24,1],['width','Ширина',1,10000,1],['height','Высота',1,10000,1]].map(([k,l,min,max,step])=>
-        <Field key={k} label={l} type="number" min={min} max={max} step={step} value={b[k]} onChange={v=>changeBlock(b.id,{[k]:v},b.id+':'+k)}/>)}
-      {mapEmbedUrl(b)&&<iframe className="block-map-preview" title="Предпросмотр карты" loading="lazy" referrerPolicy="no-referrer" src={mapEmbedUrl(b)}/>}
-      <a target="_blank" rel="noreferrer" href={'https://www.openstreetmap.org/?mlat='+b.latitude+'&mlon='+b.longitude+'#map='+b.zoom+'/'+b.latitude+'/'+b.longitude}>Открыть точку на карте ↗</a>
-      {editable(b,'caption','Подпись карты','block-credit')}
-    </div>;
+    if(b.type==='map')return <MapBlock block={b} change={changeBlock} remove={()=>operate(b.id,'delete')} caption={editable(b,'caption','Подпись карты','block-credit')}/>;
     if(b.type==='anchor')return <Field label="Якорь раздела" value={b.label||b.name} onChange={v=>changeBlock(b.id,{label:v},b.id+':label')}/>;
-    if(b.type==='buttons')return <><Field label="Выравнивание" value={b.align} options={[['left','Слева'],['center','По центру'],['right','Справа']]} onChange={v=>changeBlock(b.id,{align:v})}/>
-      {b.buttons.map((x,i)=><div className="block-property-grid" key={i}>
-        {['text','url'].map(k=><Field key={k} label={k==='text'?'Текст':'Ссылка'} value={x[k]} onChange={v=>{const a=copy(b.buttons);a[i][k]=v;changeBlock(b.id,{buttons:a},b.id+':'+i+k);}}/>)}
-        <button onClick={()=>changeBlock(b.id,{buttons:b.buttons.filter((_,j)=>i!==j)})}>Удалить</button>
-        {i>0&&<button onClick={()=>{const a=copy(b.buttons);[a[i-1],a[i]]=[a[i],a[i-1]];changeBlock(b.id,{buttons:a});}}>←</button>}
-      </div>)}
-      <button disabled={b.buttons.length>=8} onClick={()=>changeBlock(b.id,{buttons:[...b.buttons,{text:'Кнопка',url:'https://example.com'}]})}>＋ Кнопка</button>
-    </>;
-    if(['photo','video','animation','audio','document'].includes(b.type))return <div className="block-media">
-      {b.assetId&&(b.type==='photo'?<img src={'/api/workspace/v1/media/'+b.assetId} alt="Фото"/>:
-        b.type==='audio'?<audio controls src={'/api/workspace/v1/media/'+b.assetId}/>:
-        ['video','animation'].includes(b.type)?<video controls={b.type==='video'} autoPlay={b.type==='animation'} muted={b.type==='animation'} loop={b.type==='animation'} src={'/api/workspace/v1/media/'+b.assetId}/>:
-        <DocumentAttachment assetId={b.assetId} filename={b.filename} byteSize={b.byteSize}/>)}
-      <button onClick={()=>chooseFile(b.type==='animation'?'media':b.type,{id:b.id,position:'replace'})}>{b.assetId?'Заменить файл':'Загрузить файл'}</button>
-      {['video','animation'].includes(b.type)&&<label><input type="checkbox" checked={b.type==='animation'} onChange={e=>toggleAnimation(b,e.target.checked)}/> Как GIF</label>}
-      {b.type==='photo'&&<button onClick={()=>startBackground(b)}>Удалить фон</button>}
-      {canConvert&&b.assetId&&['photo','video','animation'].includes(b.type)&&<button onClick={()=>setEmojiMedia(b)}>Создать эмодзи</button>}
-      {b.originalAssetId&&b.type==='photo'&&<button onClick={()=>changeBlock(b.id,{assetId:b.originalAssetId,originalAssetId:null})}>Вернуть исходник</button>}
-      {b.type==='audio'&&['title','artist','album'].map((k,i)=><Field key={k} label={['Название','Исполнитель','Альбом'][i]} value={b.audio?.[k]}
-        onChange={v=>changeBlock(b.id,{audio:{...b.audio,[k]:v}},b.id+':'+k)}/>)}
-      {b.type==='audio'&&<>
-        {b.audio?.coverAssetId&&<img className="audio-cover-thumb" src={'/api/workspace/v1/media/'+b.audio.coverAssetId} alt="Обложка аудио"/>}
-        <FilePicker title="Обложка аудио" action={b.audio?.coverAssetId?'Заменить обложку':'Выбрать обложку'}
-          accept="image/png,image/jpeg,image/webp" attached={!!b.audio?.coverAssetId} onFile={async file=>{
-          try{const row=await upload(file);changeBlock(b.id,{audio:{...b.audio,coverAssetId:row.id}});}catch(err){setMessage(err.message);}
-        }}/>
-        {b.audio?.coverAssetId&&<button onClick={()=>changeBlock(b.id,{audio:{...b.audio,coverAssetId:null}})}>Убрать обложку</button>}
-        <label><input type="checkbox" checked={!!b.audio?.includeAlbum} onChange={e=>changeBlock(b.id,{audio:{...b.audio,includeAlbum:e.target.checked}})}/> Добавить альбом в подпись</label>
-      </>}
-      {['photo','video','animation'].includes(b.type)&&<label><input type="checkbox" checked={!!b.spoiler} onChange={e=>changeBlock(b.id,{spoiler:e.target.checked})}/> Спойлер</label>}
-      {editable(b,'caption','Подпись медиа','block-credit')}
-    </div>;
-    if(['collage','slideshow','gallery'].includes(b.type))return <div className="block-container">
-      <small>{b.type==='collage'?'Коллаж':b.type==='gallery'?'Галерея':'Слайд-шоу'}</small>{nested(b)}
-      <button onClick={()=>chooseFile('media',{id:b.id,position:'inside'})}>＋ Медиа</button>
-      <button onClick={()=>setMoveDialog({groupId:b.id})}>Добавить из документа</button>
-      <button onClick={()=>ungroup(b.id)}>Разъединить группу</button>
-      {editable(b,'caption','Подпись группы','block-credit')}
-    </div>;
+    if(b.type==='buttons')return <ButtonsBlock block={b} change={changeBlock} remove={()=>operate(b.id,'delete')}/>;
+    if(['photo','video','animation','audio','document'].includes(b.type))return <MediaBlock block={b} change={changeBlock}
+      replace={()=>chooseFile(b.type==='animation'?'media':b.type,{id:b.id,position:'replace'})}
+      removeBackground={()=>startBackground(b)} toggleAnimation={toggleAnimation}
+      convert={canConvert&&b.assetId&&['photo','video','animation'].includes(b.type)?()=>setEmojiMedia(b):null}
+      upload={async file=>{try{const row=await upload(file);changeBlock(b.id,{audio:{...b.audio,coverAssetId:row.id}});}catch(err){setMessage(err.message);}}}
+      caption={inMediaGroup&&!plainInline(b.caption)?null:editable(b,'caption','Подпись медиа','block-credit')}/>;
+    if(['collage','slideshow','gallery'].includes(b.type))return <MediaGroup block={b} renderBlock={renderBlock}
+      onAdd={()=>chooseFile('media',{id:b.id,position:'inside'})} onMove={()=>setMoveDialog({groupId:b.id})}
+      onMode={type=>changeBlock(b.id,{type})} onReorder={(from,to)=>{
+        const children=[...b.children];children.splice(to,0,children.splice(from,1)[0]);changeBlock(b.id,{children});
+      }}
+      onUngroup={()=>ungroup(b.id)} caption={editable(b,'caption','Подпись группы','block-credit')}/>;
     return <small>Раздел</small>;
   }
-  function renderBlock(b,parent=null) {
+  function renderBlock(b,parent=null,inMediaGroup=false) {
     const issues=blockIssues.filter(issue=>issue.blockId===b.id),issueId='publication-errors-'+b.id;
-    const classes=['editor-block',active===b.id&&!blockSelection&&'selected',blockSelection===b.id&&'block-node-selected',drag===b.id&&'dragging',
+    const classes=['editor-block','block-type-'+b.type,active===b.id&&!blockSelection&&'selected',blockSelection===b.id&&'block-node-selected',drag===b.id&&'dragging',
       dropTarget?.id===b.id&&(dropTarget.after?'drop-after':'drop-before'),issues.length&&'has-publication-issue'].filter(Boolean).join(' ');
     return <div key={b.id} data-block-id={b.id} className={classes} tabIndex={issues.length?-1:undefined}
       aria-describedby={issues.length?issueId:undefined}
@@ -724,7 +795,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
       {issues.length>0&&<ul className="block-issues" id={issueId}>
         {issues.map(({message})=><li key={message}>{message}</li>)}
       </ul>}
-      {renderBody(b)}
+      {renderBody(b,inMediaGroup)}
     </div>;
   }
   return <div className="block-editor" ref={root} onMouseUp={onSelection} onKeyUp={onSelection}
@@ -777,6 +848,8 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
         <div className="editor-tool-options">
           <button type="button" data-autofocus onClick={()=>add('before')}>Добавить выше</button>
           <button type="button" onClick={()=>add('after')}>Добавить ниже</button>
+          {found.b.type==='details'&&<button type="button" aria-pressed={!!found.b.open}
+            onClick={()=>{changeBlock(found.b.id,{open:!found.b.open});setBlockMenu(null);}}>{found.b.open?'✓ ':''}Открыт по умолчанию</button>}
           {groupMedia.includes(found.b.type)&&<button type="button" onClick={()=>{setBlockMenu(null);setMoveDialog({id:found.b.id});}}>Перенести в группу</button>}
           {[['up','Вверх'],['down','Вниз'],['copy','Дублировать'],['delete','Удалить']].map(([a,l])=><button type="button" key={a}
             disabled={(a==='up'&&found.index===0)||(a==='down'&&found.index===found.siblings.length-1)}
@@ -807,7 +880,18 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
         onChange={v=>setTokenDialog({...tokenDialog,text:v})}/>}
       {tokenDialog.type==='emoji'&&<EmojiLibrary onPick={x=>setTokenDialog({...tokenDialog,...x,customId:x.customId||null,art:null})}
         onArt={art=>setTokenDialog({...tokenDialog,art})}/>}
-      {['link','inlineButton'].includes(tokenDialog.type)&&<Field label="Ссылка" value={tokenDialog.url} onChange={v=>setTokenDialog({...tokenDialog,url:v})}/>}
+      {tokenDialog.type==='link'&&<Field label="Ссылка" value={tokenDialog.url} onChange={v=>setTokenDialog({...tokenDialog,url:v})}/>}
+      {tokenDialog.type==='inlineButton'&&<>
+        <Field label="Что делает" value={tokenDialog.buttonAction} options={[['url','Открывает ссылку'],['copy','Копирует текст']]}
+          onChange={v=>setTokenDialog({...tokenDialog,buttonAction:v})}/>
+        {tokenDialog.buttonAction==='copy'?<Field label="Текст для копирования" value={tokenDialog.buttonCopy} onChange={v=>setTokenDialog({...tokenDialog,buttonCopy:v})}/>:
+          <Field label="Ссылка" value={tokenDialog.url} onChange={v=>setTokenDialog({...tokenDialog,url:v})}/>}
+        <Field label="Цвет" value={tokenDialog.buttonStyle} options={[['','Обычная'],['primary','Синяя'],['success','Зелёная'],['danger','Красная']]}
+          onChange={v=>setTokenDialog({...tokenDialog,buttonStyle:v})}/>
+        <button type="button" onClick={()=>setTokenDialog({...tokenDialog,pickButtonEmoji:!tokenDialog.pickButtonEmoji})}>Премиум эмодзи</button>
+        {tokenDialog.pickButtonEmoji&&<EmojiLibrary onPick={x=>setTokenDialog({...tokenDialog,buttonIcon:{text:x.text,customId:x.customId},pickButtonEmoji:false})} onArt={()=>{}}/>}
+        {tokenDialog.buttonIcon&&<button type="button" onClick={()=>setTokenDialog({...tokenDialog,buttonIcon:null})}>Убрать эмодзи</button>}
+      </>}
       {tokenDialog.type==='section'&&<Field label="Заголовок" value={tokenDialog.target} onChange={v=>setTokenDialog({...tokenDialog,target:v})}
         options={[['','Выберите раздел'],...locations(doc.blocks).filter(x=>['heading','anchor'].includes(x.b.type)).map(x=>[x.b.id,x.b.label||plainInline(x.b.text)||'Без названия']),['new','Создать якорь здесь']]}/>}
       {tokenDialog.type==='section'&&tokenDialog.target==='new'&&<Field label="Название якоря" value={tokenDialog.anchorLabel}
