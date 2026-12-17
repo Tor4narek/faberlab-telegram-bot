@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { catalog, createBlock, importMarkdown, exportMarkdown, validateBlocks, compileBlocks, cloneBlock, numberFootnotes, mapEmbedUrl } from '../lib/post-blocks.mjs';
-import { emptyDocument, compileDocument, telegramRichBlocks, validateDocument } from '../lib/post-document.mjs';
+import { emptyDocument, compileDocument, telegramRichBlocks, validateDocument, plainBlocks } from '../lib/post-document.mjs';
 
 const asset='11111111-1111-4111-8111-111111111111';
 test('Every block survives source round-trip with stable IDs',()=>{
@@ -85,6 +85,43 @@ test('Footnotes follow document order after moving blocks and retain their targe
   const plan=compileBlocks(doc);assert.deepEqual(plan.errors,[]);
   assert.deepEqual(plan.blocks[0].text,{type:'reference_link',text:'1',reference_name:'note-b'});
   assert.equal(second.text.text,'2','normalization must not mutate the source');
+});
+
+test('Duplicating a subtree remaps its own anchors and notes while preserving external links',()=>{
+  const anchor={id:crypto.randomUUID(),type:'anchor',name:'named_section'};
+  const note={id:crypto.randomUUID(),type:'reference',name:'named_note',text:'Сноска'};
+  const paragraph={...createBlock('paragraph'),text:[
+    {type:'anchor_link',text:'Раздел',anchor_name:'named_section'},' ',
+    {type:'reference_link',text:'1',reference_name:'named_note',auto_number:true},' ',
+    {type:'anchor_link',text:'Другой раздел',anchor_name:'external_section'}
+  ]};
+  const group={...createBlock('details'),children:[anchor,note,paragraph]};
+  const cloned=cloneBlock(group);
+  const [a,n,p]=cloned.children;
+  assert.notEqual(a.name,anchor.name);assert.notEqual(n.name,note.name);
+  assert.equal(p.text[0].anchor_name,a.name);
+  assert.equal(p.text[2].reference_name,n.name);
+  assert.equal(p.text[4].anchor_name,'external_section');
+  assert.equal(paragraph.text[0].anchor_name,'named_section');
+  validateBlocks({version:2,blocks:[group,cloned]});
+});
+
+test('Text previews preserve meaningful rich content and links',()=>{
+  const paragraph={...createBlock('paragraph'),text:[
+    {type:'button',button:{text:'Демо',url:'https://example.com/'}},' ',
+    {type:'custom_emoji',custom_emoji_id:'12345',alternative_text:'✨'},' ',
+    {type:'date_time',text:'Дата',unix_time:1767225600,date_time_format:'dT'},' ',
+    {type:'mathematical_expression',expression:'x^2'},' ',
+    {type:'reference_link',text:'1',reference_name:'note-a'}
+  ]};
+  const note={id:crypto.randomUUID(),type:'reference',name:'note-a',text:'Источник'};
+  const buttons={...createBlock('buttons'),buttons:[{text:'Сайт',url:'https://example.com/'}]};
+  const details={...createBlock('details'),summary:'Подробности',children:[paragraph,note,buttons]};
+  const plan=compileBlocks({version:2,blocks:[details]});
+  assert.deepEqual(plan.errors,[]);
+  const result=plainBlocks(plan.blocks);
+  for(const fragment of ['Подробности','Демо — https://example.com/','✨','UTC','x^2','[1]','Источник','Сайт — https://example.com/'])
+    assert.ok(result.includes(fragment),fragment);
 });
 test('Map preview validates coordinates and section anchors compile to native blocks',()=>{
   assert.equal(mapEmbedUrl({latitude:91,longitude:0,zoom:12}),null);

@@ -135,6 +135,39 @@ try{
     }
     assert.equal(await page.locator('.block-editor [role="alert"]').count(),0,entry.key);
   }
+  // Every inserted top-level block can be moved, copied and removed.
+  // Undo must restore the exact order and stable IDs after each operation.
+  const topBlocks=page.locator('.block-page > .editor-block');
+  const blockOrder=()=>topBlocks.evaluateAll(els=>els.map(el=>el.dataset.blockId));
+  const originalOrder=await blockOrder();
+  const undo=()=>page.getByRole('button',{name:'Отменить',exact:true}).click();
+  async function blockAction(id,label){
+    const handle=page.locator(`[data-block-id="${id}"] > .block-handle > details`);
+    await handle.locator('summary').click();
+    await handle.getByRole('button',{name:label,exact:true}).click();
+  }
+  for(const [index,id] of originalOrder.entries()){
+    const block=page.locator(`[data-block-id="${id}"]`);
+    const editable=block.locator('[data-inline-editor], input[type="text"], textarea').first();
+    if(await editable.count()){
+      const before=await editable.evaluate(el=>el.matches('input,textarea')?el.value:el.innerText);
+      await editable.fill('Проверка редактирования блока');
+      await undo();
+      assert.equal(await editable.evaluate(el=>el.matches('input,textarea')?el.value:el.innerText),before,'Отмена правки '+id);
+    }
+    const direction=index===originalOrder.length-1?'Вверх':'Вниз';
+    await blockAction(id,direction);
+    const moved=[...originalOrder],to=index+(direction==='Вверх'?-1:1);
+    [moved[index],moved[to]]=[moved[to],moved[index]];
+    assert.deepEqual(await blockOrder(),moved,'Перемещение '+id);
+    await undo();assert.deepEqual(await blockOrder(),originalOrder,'Отмена перемещения '+id);
+    await blockAction(id,'Дублировать');
+    assert.equal((await blockOrder()).length,originalOrder.length+1,'Копия '+id);
+    await undo();assert.deepEqual(await blockOrder(),originalOrder,'Отмена копирования '+id);
+    await blockAction(id,'Удалить');
+    assert.equal((await blockOrder()).length,originalOrder.length-1,'Удаление '+id);
+    await undo();assert.deepEqual(await blockOrder(),originalOrder,'Отмена удаления '+id);
+  }
   const list=page.locator('.block-list').first(),items=list.getByRole('textbox',{name:'Пункт списка'});
   await items.first().fill('Первый');await list.getByRole('button',{name:'＋ Пункт'}).first().click();
   await items.nth(1).fill('Второй');await items.nth(1).press('Tab');
