@@ -53,10 +53,13 @@ export default function WorkspacePosts({templates=[],onExit,themeControl}) {
   const [deliverySettings,setDeliverySettings]=useState(false);
   const [rows,setRows]=useState([]),[cursor,setCursor]=useState(null),[search,setSearch]=useState(''),[filter,setFilter]=useState('all');
   const [destinations,setDestinations]=useState([]),[error,setError]=useState(''),[loading,setLoading]=useState(false);
+  async function refreshDestinations(){
+    const data=await request('destinations');setDestinations(data.rows);
+  }
   useEffect(()=>{
     const sync=()=>{setId(currentPost());setCreating(new URL(location.href).searchParams.get('new')==='1');setEditorKey(k=>k+1);};
     sync();setLoaded(true);window.addEventListener('popstate',sync);
-    request('destinations').then(x=>setDestinations(x.rows)).catch(e=>setError(e.message));
+    refreshDestinations().catch(e=>setError(e.message));
     request('access').then(()=>setCanManage(true)).catch(()=>{});
     request('partners').then(()=>setCanPartners(true)).catch(()=>{});
     return ()=>window.removeEventListener('popstate',sync);
@@ -74,8 +77,8 @@ export default function WorkspacePosts({templates=[],onExit,themeControl}) {
   function back(){setId(null);setCreating(false);setEditorKey(k=>k+1);setUrl(null);}
   if(id||creating) return <PostEditor key={editorKey} id={id} destinations={destinations}
     templates={templates} themeControl={themeControl} canManage={canManage} onManage={()=>setAccessOpen(true)} canPartners={canPartners} onPartners={()=>setPartnersOpen(true)}
-    accessPanel={<>{accessOpen&&<WorkspaceAccess request={request} onClose={()=>setAccessOpen(false)}/>}
-      {partnersOpen&&<WorkspacePartners request={request} destinations={destinations} onClose={()=>setPartnersOpen(false)} onChanged={()=>request('destinations').then(x=>setDestinations(x.rows)).catch(()=>{})}/>}
+    accessPanel={<>{accessOpen&&<WorkspaceAccess request={request} onClose={()=>setAccessOpen(false)} onChanged={refreshDestinations}/>}
+      {partnersOpen&&<WorkspacePartners request={request} destinations={destinations} onClose={()=>setPartnersOpen(false)} onChanged={()=>refreshDestinations().catch(e=>setError(e.message))}/>}
       {deliverySettings&&<div className="publish-dialog"><section className="panel" role="dialog" aria-modal="true"><button onClick={()=>setDeliverySettings(false)}>Закрыть</button>
         <WorkspacePublicationSettings request={request} destinations={destinations}/></section></div>}</>}
     onDeliverySettings={()=>setDeliverySettings(true)}
@@ -87,8 +90,8 @@ export default function WorkspacePosts({templates=[],onExit,themeControl}) {
       <div className="post-list-actions">{canManage&&<button onClick={()=>setDeliverySettings(true)}>Настройки публикации</button>}
         {canManage&&<button onClick={()=>setAccessOpen(true)}>Доступ</button>}{canPartners&&<button onClick={()=>setPartnersOpen(true)}>Боты</button>}
         <button className="primary-action" onClick={()=>{setEditorKey(k=>k+1);setCreating(true);setNewUrl();}}>＋ Новый пост</button></div></div>
-    {accessOpen&&<WorkspaceAccess request={request} onClose={()=>setAccessOpen(false)}/>}
-    {partnersOpen&&<WorkspacePartners request={request} destinations={destinations} onClose={()=>setPartnersOpen(false)} onChanged={()=>request('destinations').then(x=>setDestinations(x.rows)).catch(()=>{})}/>}
+    {accessOpen&&<WorkspaceAccess request={request} onClose={()=>setAccessOpen(false)} onChanged={refreshDestinations}/>}
+    {partnersOpen&&<WorkspacePartners request={request} destinations={destinations} onClose={()=>setPartnersOpen(false)} onChanged={()=>refreshDestinations().catch(e=>setError(e.message))}/>}
     {deliverySettings&&<div className="publish-dialog"><section className="panel" role="dialog" aria-modal="true"><button onClick={()=>setDeliverySettings(false)}>Закрыть</button>
       <WorkspacePublicationSettings request={request} destinations={destinations}/></section></div>}
     {error&&<p role="alert" className="error">{error}</p>}

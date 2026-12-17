@@ -8,6 +8,8 @@ import { compileDocument } from '../lib/post-document.mjs';
 const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH||'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true,args:['--no-sandbox']});
 const page=await browser.newPage({viewport:{width:1600,height:1000}});
 const rows=new Map(),errors=[];let conflictNext=false,publishes=0,validatePreview=false,scheduleRequests=[];
+let manageAccess=false;
+const destinations=[{id:'telegram:-1001',label:'Тест',platform:'telegram'}];
 const screenshots=process.env.LAYOUT_SCREENSHOTS;
 if(screenshots)await mkdir(screenshots,{recursive:true});
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII=','base64');
@@ -27,8 +29,15 @@ await page.route('**/api/**',async route=>{
   if(path==='/api/dot/me')return reply({role:'editor'});
   if(path.startsWith('/api/dot/'))return reply({rows:[]});
   if(path.endsWith('/auth/config'))return reply({telegramLogin:false});
-  if(path.endsWith('/access'))return reply({error:'Нет доступа'},403);
-  if(path.endsWith('/destinations'))return reply({rows:[{id:'telegram:-1001',label:'Тест',platform:'telegram'}]});
+  if(path.endsWith('/access')){
+    if(!manageAccess)return reply({error:'Нет доступа'},403);
+    if(req.method()==='POST'&&req.postDataJSON().channel)
+      destinations.push({id:'telegram:-1002',label:'Новый канал',platform:'telegram'});
+    return reply({channels:destinations.map(d=>({id:d.id.slice(9),label:d.label})),members:[],
+      discovered:destinations.length===1?[{id:'-1002',title:'Новый канал'}]:[]});
+  }
+  if(path.endsWith('/destinations'))return reply({rows:destinations});
+  if(path.endsWith('/publication-settings'))return reply({testChannel:'',testedAt:null,richEnabled:false});
   if(path.endsWith('/media/capabilities'))return reply({directUpload:false});
   if(path.endsWith('/media')&&req.method()==='POST')return reply({id:crypto.randomUUID()},201);
   if(/\/media\/[\da-f-]+$/.test(path)&&req.method()==='GET')return route.fulfill({body:png,contentType:'image/png'});
@@ -324,6 +333,19 @@ try{
   assert.equal(await review.getByRole('button',{name:'Подтвердить публикацию'}).isEnabled(),true);
   assert.equal(publishes,1);
   assert.deepEqual(errors,[]);
+  // A newly connected channel is available to publication settings immediately.
+  manageAccess=true;
+  await page.goto(process.env.TEST_URL||'http://localhost:3210/dot');
+  await page.getByRole('navigation',{name:'Разделы Workspace'}).getByRole('button',{name:/Посты/}).click();
+  await page.getByRole('button',{name:'Доступ',exact:true}).click();
+  const access=page.getByRole('dialog',{name:'Доступ к каналам'});
+  await access.getByLabel('Обнаруженные каналы').selectOption('-1002');
+  await access.getByRole('button',{name:'Подключить выбранный'}).click();
+  await access.getByLabel('Новый канал',{exact:true}).waitFor();
+  await access.getByRole('button',{name:'Закрыть'}).click();
+  await page.getByRole('button',{name:'Настройки публикации'}).click();
+  await page.getByLabel('Приватный тестовый канал').getByRole('option',{name:'Новый канал'}).waitFor({state:'attached'});
+  await page.getByLabel('Приватный тестовый канал').selectOption('-1002');
   const mini=await browser.newPage({viewport:{width:1200,height:850}});
   await mini.addInitScript(()=>{
     let callback;

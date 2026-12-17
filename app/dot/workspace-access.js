@@ -1,8 +1,9 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 
-export default function WorkspaceAccess({request,onClose}) {
+export default function WorkspaceAccess({request,onClose,onChanged}) {
   const [data,setData]=useState(null),[channel,setChannel]=useState(''),[id,setId]=useState(''),[name,setName]=useState('');
+  const [detected,setDetected]=useState('');
   const [targets,setTargets]=useState([]),[active,setActive]=useState(true),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const root=useRef(null);
   useEffect(()=>{
@@ -12,14 +13,28 @@ export default function WorkspaceAccess({request,onClose}) {
     return ()=>{window.removeEventListener('keydown',key);previous?.focus?.();};
   },[]);
   async function save(input){
-    setBusy(true);setError('');try{setData(await request('access','POST',input));setChannel('');}
+    setBusy(true);setError('');try{setData(await request('access','POST',input));setChannel('');setDetected('');await onChanged?.();}
+    catch(e){setError(e.message);}finally{setBusy(false);}
+  }
+  async function reload(){
+    setBusy(true);setError('');try{setData(await request('access'));}
     catch(e){setError(e.message);}finally{setBusy(false);}
   }
   function edit(member){setId(String(member.telegram_id));setName(member.display_name||'');setTargets(member.targets||[]);setActive(member.active);}
   return <div className="publish-dialog"><section className="panel workspace-access" ref={root} role="dialog" aria-modal="true" aria-label="Доступ к каналам">
     <div className="post-drawer-head"><h2>Доступ к каналам</h2><button onClick={onClose}>Закрыть</button></div>
     {error&&<p role="alert">{error}</p>}
-    <form onSubmit={e=>{e.preventDefault();save({channel});}}><h3>Подключить канал</h3>
+    <h3>Подключить канал</h3>
+    <p>Добавьте бота администратором канала с правом публикации.</p>
+    {!!data?.discovered?.length&&<form onSubmit={e=>{e.preventDefault();save({channel:detected});}}>
+      <label>Обнаруженные каналы<select value={detected} onChange={e=>setDetected(e.target.value)} required>
+        <option value="">Выберите канал</option>
+        {data.discovered.map(c=><option key={c.id} value={c.id}>{c.title||c.id}</option>)}
+      </select></label>
+      <button disabled={busy||!detected}>Подключить выбранный</button>
+    </form>}
+    <button type="button" disabled={busy} onClick={reload}>Обновить список каналов</button>
+    <form onSubmit={e=>{e.preventDefault();save({channel});}}>
       <label>Имя или ID канала<input required value={channel} onChange={e=>setChannel(e.target.value)} placeholder="@channel или -100…"/></label>
       <button disabled={busy}>Подключить</button></form>
     <form onSubmit={e=>{e.preventDefault();save({telegramId:id,name,targets,active});}}><h3>Редактор</h3>

@@ -9,6 +9,7 @@ import { emptyDocument } from '../lib/post-document.mjs';
 import { previewPost, resolvePostDelivery } from '../lib/publishing.mjs';
 import { saveSchedule, cancelSchedule, runSchedule, recoverSchedules } from '../lib/workspace-schedules.mjs';
 import { operateMessage } from '../lib/workspace-messages.mjs';
+import { accessSettings } from '../lib/workspace-access.mjs';
 
 test('Channel grants, revocation, scheduling and message operations',async()=>{
   const engine=new PGlite(),query=async(sql,args)=>{const r=await engine.query(sql,args);return {...r,rowCount:r.rows.length||r.affectedRows||0};};
@@ -21,13 +22,18 @@ test('Channel grants, revocation, scheduling and message operations',async()=>{
       sent.push(JSON.parse(options.body));
       if(failSend)throw Error('Network timeout');
     }
-    return Response.json({ok:true,result:method==='getMe'?{id:123}:method==='getChatMember'?{status:'administrator',can_post_messages:true}:method==='deleteMessage'?true:{message_id:42}});
+    return Response.json({ok:true,result:method==='getMe'?{id:123}:method==='getChat'?{id:-1003,title:'Новый',type:'channel'}:method==='getChatMember'?{status:'administrator',can_post_messages:true}:method==='deleteMessage'?true:{message_id:42}});
   };
   try{
     for(const f of ['schema','dot','workspace'])await engine.exec(await readFile(new URL('../db/'+f+'.sql',import.meta.url),'utf8'));
     await db.query("INSERT INTO workspace_members(telegram_id,role) VALUES (10,'editor'),(11,'editor')");
     await db.query("INSERT INTO workspace_channel_grants VALUES (10,'telegram:-1001'),(11,'telegram:-1002')");
     await db.query("INSERT INTO dot_channels(id,label) VALUES ('-1001','Один'),('-1002','Два')");
+    await db.query("INSERT INTO discovered_chats(chat_id,chat_type,title,bot_status) VALUES (-1001,'channel','Подключён','administrator'),(-1003,'channel','Новый','administrator'),(-1004,'channel','Удалён','left')");
+    const discovered=await accessSettings(db,{owner:true},null);
+    assert.deepEqual(discovered.discovered.map(c=>c.id),['-1003']);
+    const connected=await accessSettings(db,{owner:true},{channel:'-1003'});
+    assert.deepEqual(connected.discovered,[]);
     const req=new Request('https://example.com',{headers:{cookie:'dot_session='+workspaceSession(10)}});
     const actor=await workspaceActor(db,req),other=await telegramActor(db,11);
     const post=await createPost(db,{...emptyDocument(),markdown:'Первый',target:'telegram:-1001'});
