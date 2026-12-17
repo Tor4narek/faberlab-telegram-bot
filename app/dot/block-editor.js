@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { catalog, createBlock, blockId, cloneBlock, importMarkdown, plainInline, blockLink, richButtonLink, numberFootnotes } from '../../lib/post-blocks.mjs';
 import InlineEditor, { inlineCommand, replaceInlineToken, atInlineBoundary, inlineLength, placeInlineCaret } from './block-inline';
 import EmojiLibrary from './emoji-library';
@@ -8,6 +8,7 @@ import EditorPopover from './editor-popover';
 import EditorIcon, { blockIcon } from './editor-icon';
 import FilePicker from './file-picker';
 import DocumentAttachment from './document-attachment';
+import VisualMedia from './visual-media';
 import { prepareImage, audioInfo, removeBackground, videoAsAnimation, mediaType } from './media-client';
 import { zonedDateTime, localDateTime } from '../../lib/time-zone.mjs';
 import TableBlock from './table-block';
@@ -43,9 +44,8 @@ function MediaBlock({block:b,change,replace,removeBackground,convert,upload,togg
   const src='/api/workspace/v1/media/'+b.assetId;
   return <div className="block-media">
     <div className="block-media-frame">
-      {b.assetId&&(b.type==='photo'?<img src={src} alt="Фото" onClick={()=>setEditing(!editing)}/>:
+      {b.assetId&&(isVisual?<VisualMedia key={src} src={src} type={b.type} filename={b.filename} alt={b.type==='photo'?'Фото':'GIF'} onClick={()=>setEditing(!editing)}/>:
         b.type==='audio'?<audio controls src={src}/>:
-        ['video','animation'].includes(b.type)?<video controls={b.type==='video'} autoPlay={b.type==='animation'} muted={b.type==='animation'} loop={b.type==='animation'} src={src}/>:
         <DocumentAttachment assetId={b.assetId} filename={b.filename} byteSize={b.byteSize}/>)}
       <button type="button" className="block-media-settings" aria-expanded={editing}
         onClick={()=>setEditing(!editing)}><EditorIcon name="settings"/>{editing?'Закрыть':'Настроить медиа'}</button>
@@ -57,7 +57,7 @@ function MediaBlock({block:b,change,replace,removeBackground,convert,upload,togg
         {convert&&<button type="button" onClick={convert}>Создать эмодзи</button>}
         {b.originalAssetId&&b.type==='photo'&&<button type="button" onClick={()=>change(b.id,{assetId:b.originalAssetId,originalAssetId:null})}>Вернуть исходник</button>}
       </div>
-      {['video','animation'].includes(b.type)&&<label><input type="checkbox" checked={b.type==='animation'} onChange={e=>toggleAnimation(b,e.target.checked)}/> Как GIF</label>}
+      {(b.type==='video'||(b.type==='animation'&&b.originalAssetId))&&<label><input type="checkbox" checked={b.type==='animation'} onChange={e=>toggleAnimation(b,e.target.checked)}/> Как GIF</label>}
       {isVisual&&<label><input type="checkbox" checked={!!b.spoiler} onChange={e=>change(b.id,{spoiler:e.target.checked})}/> Спойлер</label>}
       {b.type==='audio'&&<>
         <div className="block-property-grid">{['title','artist','album'].map((k,i)=><Field key={k} label={['Название','Исполнитель','Альбом'][i]} value={b.audio?.[k]}
@@ -538,7 +538,8 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
         const mime=mediaType(file),detected=mime==='image/gif'?'animation':mime.startsWith('image/')?'photo':mime.startsWith('video/')?'video':mime.startsWith('audio/')?'audio':'document';
         if((['photo','video','audio'].includes(kind)&&kind!==detected&&!(kind==='photo'&&detected==='animation'))||(where.position==='inside'&&!groupMedia.includes(detected)))
           throw Error('Тип файла не подходит для этого блока');
-        const options={signal:controller.signal,onProgress:percent=>setUploads(old=>old.map(x=>x.id===token?{...x,state:'Загрузка '+Math.round(percent)+'%'}:x))};
+        const options={signal:controller.signal,onProgress:percent=>setUploads(old=>old.map(x=>x.id===token?
+          {...x,percent,state:percent>=100?'Подготавливаем файл…':'Загрузка '+Math.floor(percent)+'%'}:x))};
         const prepared=kind==='document'?{file}:await prepareImage(file,options);
         const media=await upload(prepared.file,{...options,originalId:prepared.originalId});
         const type=kind==='media'||(kind==='photo'&&detected==='animation')?detected:kind;
@@ -767,6 +768,19 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
       onUngroup={()=>ungroup(b.id)} caption={editable(b,'caption','Подпись группы','block-credit')}/>;
     return <small>Раздел</small>;
   }
+  function renderUpload(u) {
+    const dismiss=()=>setUploads(items=>items.filter(item=>item.id!==u.id));
+    return <div className="block-upload" key={u.id}>
+      <strong title={u.name}>{u.name}</strong>
+      <span role="status">{u.state}</span>
+      {!u.failed&&<progress aria-label={'Загрузка '+u.name} max={100} value={u.percent}/>}
+      <div className="block-actions">
+        {u.failed?<><button type="button" onClick={()=>{dismiss();addFiles([u.file],u.where,u.kind);}}>Повторить</button>
+          <button type="button" onClick={dismiss}>Закрыть</button></>:
+          <button type="button" onClick={()=>controllers.current.get(u.id)?.abort()}>Отменить</button>}
+      </div>
+    </div>;
+  }
   function renderBlock(b,parent=null,inMediaGroup=false) {
     const issues=blockIssues.filter(issue=>issue.blockId===b.id),issueId='publication-errors-'+b.id;
     const classes=['editor-block','block-type-'+b.type,active===b.id&&!blockSelection&&'selected',blockSelection===b.id&&'block-node-selected',drag===b.id&&'dragging',
@@ -838,7 +852,15 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     {floating&&<div className="block-floating" style={floating} onMouseDown={e=>e.preventDefault()}>{formatButtons()}</div>}
     {message&&<p role="alert">{message} · Перейдите в Markdown для исправления.</p>}
     <div className="block-page">
-      {doc.blocks.map(b=>renderBlock(b))}
+      {doc.blocks.map(b=>{
+        const pending=uploads.filter(u=>u.where.id&&contains(b,u.where.id));
+        return <Fragment key={b.id}>
+          {pending.filter(u=>u.where.position==='before').map(renderUpload)}
+          {renderBlock(b)}
+          {pending.filter(u=>u.where.position!=='before').map(renderUpload)}
+        </Fragment>;
+      })}
+      {uploads.filter(u=>!u.where.id||!doc.blocks.some(b=>contains(b,u.where.id))).map(renderUpload)}
       <button type="button" className="block-page-add" onClick={e=>openMenu({id:doc.blocks.at(-1)?.id,position:'after'},e.currentTarget)}>＋ Добавить блок</button>
     </div>
     {blockMenu&&(()=>{
@@ -858,10 +880,6 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
         </div>
       </EditorPopover>;
     })()}
-    {uploads.map(u=><p role="status" key={u.id}>{u.name} · {u.state} {u.failed?
-      <button onClick={()=>{setUploads(a=>a.filter(x=>x.id!==u.id));addFiles([u.file],u.where,u.kind);}}>Повторить</button>:
-      <button onClick={()=>controllers.current.get(u.id)?.abort()}>Отменить</button>}
-      {u.failed&&<button onClick={()=>setUploads(a=>a.filter(x=>x.id!==u.id))}>Скрыть</button>}</p>)}
     {processing&&<div className="block-picker-layer"><div className="block-picker" role="dialog" aria-modal="true" aria-label="Обработка медиа">
       {processing.url&&<img src={processing.url} alt="Результат удаления фона" style={{maxWidth:'100%',maxHeight:360}}/>}
       {processing.label&&<p role="status">{processing.label}</p>}

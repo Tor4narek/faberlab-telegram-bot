@@ -202,6 +202,14 @@ body.is-block-dragging, body.is-block-dragging * { cursor: grabbing !important; 
 .block-media-frame { position: relative; min-width: 0; border-radius: 6px; overflow: hidden; background: var(--ws-raised); }
 .block-media-frame img, .block-media-frame video { width: 100%; border-radius: 0; }
 .block-media-frame img { cursor: pointer; }
+.block-upload {
+  display: grid; gap: 7px; margin: 8px 0; padding: 12px;
+  border: 1px solid var(--ws-line); border-radius: 8px; background: var(--ws-raised);
+}
+.block-upload strong { min-width: 0; overflow-wrap: anywhere; }
+.block-upload span { color: var(--ws-muted); font-size: 13px; }
+.block-upload progress { width: 100%; height: 7px; accent-color: var(--ws-accent); }
+.media-load-error { padding: 20px; text-align: center; }
 .dot-board .block-media-settings {
   position: absolute; top: 8px; right: 8px; display: inline-flex; align-items: center; gap: 5px;
   width: auto; margin: 0; padding: 5px 9px; border: 1px solid #ffffff60; border-radius: 20px;

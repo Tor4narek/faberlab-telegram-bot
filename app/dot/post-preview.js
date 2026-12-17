@@ -5,6 +5,7 @@ import { richButtonLink } from '../../lib/post-blocks.mjs';
 import { MapViewport } from './rich-block-controls';
 import './rich-block-controls.css';
 import DocumentAttachment from './document-attachment';
+import VisualMedia from './visual-media';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 
@@ -97,7 +98,7 @@ function Block({block:b}) {
   </figure>:null;
   if (['video','animation'].includes(b.type))return mediaUrl?<figure>
     <SpoilerMedia key={mediaUrl} hidden={b[b.type]?.has_spoiler}>
-      <video controls={b.type==='video'} autoPlay={b.type==='animation'} muted={b.type==='animation'} loop={b.type==='animation'} src={mediaUrl}/>
+      <VisualMedia key={mediaUrl} src={mediaUrl} type={b.type} filename={b.filename} className={/\.gif$/i.test(b.filename||'')?'tg-inline-photo':undefined} alt={b.type==='animation'?'GIF':''}/>
     </SpoilerMedia>{cap}
   </figure>:null;
   if (b.type==='audio')return mediaUrl?<figure>{b.audioCoverId&&<img className="audio-cover-thumb" src={'/api/workspace/v1/media/'+b.audioCoverId} alt="Обложка аудио"/>}<audio controls src={mediaUrl}/>{cap}</figure>:null;
