@@ -13,6 +13,7 @@ export default function Board() {
   const [role,setRole] = useState(null), [password,setPassword] = useState(''), [rows,setRows] = useState([]), [templates,setTemplates] = useState([]), [channels,setChannels] = useState([]);
   const [selected,select] = useState(null), [mode,setMode] = useState('board'), [input,setInput] = useState('{}'), [error,setError] = useState(''), [busy,setBusy] = useState(false), [question,setQuestion] = useState(''), [tid,setTid] = useState(''), [channel,setChannel] = useState('');
   const [settings,setSettings] = useState('{}');
+  const [telegramLogin,setTelegramLogin]=useState(false);
   const [legacy,setLegacy]=useState([]);
   const [origin,setOrigin]=useState('board'), [search,setSearch]=useState(''), [filter,setFilter]=useState('all'), [preview,setPreview]=useState(null), [notice,setNotice]=useState('');
   async function api(path, body) {
@@ -21,10 +22,21 @@ export default function Board() {
   }
   async function refresh() {
     const me = await api('me'); setRole(me.role);
+    if(me.role==='workspace'){setMode('posts');return;}
     setRows((await api('tasks')).rows); setTemplates((await api('templates')).rows);
     if (me.role === 'editor') {setChannels((await api('channels')).rows);setLegacy((await api('posts')).rows);}
   }
-  useEffect(() => { if(location.pathname.startsWith('/dot/posts/')||new URL(location.href).searchParams.has('post')) setMode('posts'); refresh().catch(() => setRole('guest')); }, []);
+  useEffect(() => {
+    const url=new URL(location.href);
+    if(url.pathname.startsWith('/dot/posts/')||url.searchParams.has('post')||url.searchParams.get('workspace')==='posts')setMode('posts');
+    fetch('/api/workspace/auth/config').then(r=>r.json()).then(x=>setTelegramLogin(!!x.telegramLogin)).catch(()=>{});
+    const init=new URLSearchParams(location.hash.slice(1)).get('tgWebAppData');
+    if(init){
+      fetch('/api/workspace/auth/miniapp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:init})})
+        .then(async r=>{if(!r.ok)throw Error((await r.json()).error);await refresh();})
+        .catch(e=>{setError(e.message);setRole('guest');});
+    }else refresh().catch(() => setRole('guest'));
+  }, []);
   async function run(fn) { setBusy(true); setError(''); try { await fn(); } catch(e) { setError(e.message); } finally { setBusy(false); } }
   async function navigate(key) {
     const pending=[];
@@ -45,14 +57,14 @@ export default function Board() {
     <header><div><small>FABER LAB</small><h1>Workspace<span className="brand-dot">.</span></h1></div>{role && role !== 'guest' && button('Выйти', async () => { await api('logout', {}); setRole('guest'); setMode('board'); })}</header>
     {error && <p role="alert" className="error">{error}</p>}
     {(!role || role === 'guest') ? <form onSubmit={e => { e.preventDefault(); run(async () => { await api('login',{password}); setPassword(''); await refresh(); }); }}>
-      <div className="login-mark">F / L</div><h2>Ваше рабочее<br/>пространство.</h2><p>Контент, исследования и задачи Dot в одном месте.</p><input type="password" placeholder="Пароль Dot или редактора" value={password} onChange={e => setPassword(e.target.value)} /><button disabled={busy}>Войти</button>
+      <div className="login-mark">F / L</div><h2>Ваше рабочее<br/>пространство.</h2><p>Контент, исследования и задачи Dot в одном месте.</p>{telegramLogin&&<a href="/api/workspace/auth/telegram">Войти через Telegram ↗</a>}<input type="password" placeholder="Пароль Dot или редактора" value={password} onChange={e => setPassword(e.target.value)} /><button disabled={busy}>Войти</button>
     </form> : <>
-      <nav aria-label="Разделы Workspace">{[['board','Канбан','01'],['templates','Шаблоны','02'],['posts','Посты','03'],['companies','Компании','04'],['settings','Настройки','05']].filter(([key])=>role==='editor'||key==='board').map(([key,label,num])=><button key={key} className={mode===key?'active':''} onClick={()=>run(()=>navigate(key))}><span>{num}</span>{label}</button>)}<div className="nav-foot">Faber Lab team<br/><small>Идеи переходят в работу.</small></div></nav>
+      <nav aria-label="Разделы Workspace">{[['board','Канбан','01'],['templates','Шаблоны','02'],['posts','Посты','03'],['companies','Компании','04'],['settings','Настройки','05']].filter(([key])=>role==='editor'||(role==='workspace'?key==='posts':key==='board')).map(([key,label,num])=><button key={key} className={mode===key?'active':''} onClick={()=>run(()=>navigate(key))}><span>{num}</span>{label}</button>)}<div className="nav-foot">Faber Lab team<br/><small>Идеи переходят в работу.</small></div></nav>
       <div className="workspace-content">
       {notice && <p role="status" className="notice">{notice}</p>}
       {['board','companies'].includes(mode) && <div className="section-head"><div><small>FABER LAB / {mode==='board'?'ЗАДАЧИ':mode==='posts'?'КОНТЕНТ':'ИССЛЕДОВАНИЯ'}</small><h2>{mode==='board'?'В работе.':mode==='posts'?'Посты.':'Компании.'}</h2><p>{mode==='board'?'От идеи до результата — вместе с Dot.':mode==='posts'?'Текст, обложка и публикация в Telegram.':'Сайты, наблюдения и персональные письма.'}</p></div><span className="sticker">{rows.filter(r=>r.status==='review').length} на проверке ↗</span></div>}
       {['board','companies'].includes(mode) && <div className="filters"><input aria-label="Поиск" placeholder="Поиск по названию или содержанию…" value={search} onChange={e=>setSearch(e.target.value)}/>{mode!=='posts'&&<select aria-label="Статус" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Все статусы</option>{Object.entries(names).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select>}</div>}
-      {mode==='posts' && role==='editor' && <WorkspacePosts templates={templates.filter(t=>t.data.process==='post')}/>}
+      {mode==='posts' && ['editor','workspace'].includes(role) && <WorkspacePosts templates={templates.filter(t=>t.data.process==='post')} onExit={()=>setMode(role==='workspace'?'posts':'board')}/>}
       {mode==='companies' && <div className="result-grid">{[...rows,...legacy].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).filter(r=>r.snapshot.process===(mode==='posts'?'post':'email')&&(r.result||r.history?.some(h=>h.result))&&(filter==='all'||r.status===filter)&&JSON.stringify([r.inputs,r.result,r.snapshot.name]).toLowerCase().includes(search.toLowerCase())).map(r=><button className="result-card" key={(r.source||'dot')+r.id} onClick={()=>open(r)}>{r.image_ready&&<img className='post-thumbnail' loading='lazy' alt='Обложка' src={'/api/dot/posts/'+r.id+'/image'}/>}<span className={'status '+r.status}>{mode==='posts'?(r.status==='done'&&!!(r.external_id||r.publication_message_id)?'Опубликовано':'Черновик'):names[r.status]}</span><h3>{r.result?.title||r.result?.company_name||r.snapshot.name}</h3><p>{r.result?.analysis||r.result?.paragraphs?.[0]||'Открыть сохранённый результат'}</p><small>{new Date(r.created_at).toLocaleDateString('ru-RU')} <span>Открыть ↗</span></small></button>)}<div className="empty-card"><span>＋</span><h3>{mode==='posts'?'Следующий пост начинается с задачи':'Найдите следующего клиента'}</h3><p>Выберите шаблон и передайте исследование Dot.</p>{button('Создать задачу ↗',async()=>{setTid(templates.find(t=>t.data.process===(mode==='posts'?'post':'email'))?.id||'');setInput('{}');setMode('create');})}</div></div>}
       {mode==='settings' && <WorkspaceSettings api={api} run={run} channels={channels} refresh={refresh} notice={setNotice}/>}
       {mode === 'board' && <><div className="toolbar">{button('Обновить', refresh)}{role === 'editor' && button('+ Задача', async () => { setTid(templates[0]?.id || ''); setInput('{}'); setMode('create'); })}</div>

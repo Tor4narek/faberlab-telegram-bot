@@ -2,9 +2,15 @@
 import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { emptyDocument, compileDocument } from '../../lib/post-document.mjs';
+import { importMarkdown, exportMarkdown, plainInline } from '../../lib/post-blocks.mjs';
+import { uploadMedia } from './media-client';
+import { zonedDateTime, localDateTime } from '../../lib/time-zone.mjs';
 import PostPreview from './post-preview';
+import WorkspaceAccess from './workspace-access';
+import WorkspacePartners from './workspace-partners';
+import WorkspacePublicationSettings from './workspace-publication-settings';
 import './workspace-posts.css';
-const RichEditor=dynamic(()=>import('./post-rich-editor'),{ssr:false,loading:()=> <p>Загружаем редактор…</p>});
+const RichEditor=dynamic(()=>import('./block-editor'),{ssr:false,loading:()=> <p>Загружаем редактор…</p>});
 const apiRoot='/api/workspace/v1/';
 async function request(path,method='GET',body,headers={}) {
   const r=await fetch(apiRoot+path,{method,headers:{...(body&&!(body instanceof FormData)?{'Content-Type':'application/json'}:{}),...headers},
@@ -13,10 +19,9 @@ async function request(path,method='GET',body,headers={}) {
   if (!r.ok) {const e=Error(data.error||'Ошибка запроса');e.status=r.status;throw e;}
   return data;
 }
-async function upload(file) {
-  const form=new FormData();form.set('file',file);return request('media','POST',form);
-}
-const title=doc=>doc.markdown.split('\n').find(x=>x.trim())?.replace(/^[#*\s]+/,'').slice(0,100)||'Без названия';
+const upload=(file,options)=>uploadMedia(file,options);
+const title=doc=>doc.title||((doc.blockDocument?.blocks||[]).map(b=>plainInline(b.text||b.summary)).find(x=>x.trim())||
+  (doc.markdown||'').split('\n').find(x=>x.trim()&&!x.startsWith('<!--'))?.replace(/^[#*\s]+/,'')||'Без названия').slice(0,100);
 function setUrl(id,replace=false) {
   const url=new URL(location.href);
   url.pathname=id?'/dot/posts/'+encodeURIComponent(id):'/dot';
@@ -27,14 +32,19 @@ function currentPost() {
   const url=new URL(location.href);
   return /^\/dot\/posts\/([^/]+)\/?$/.exec(url.pathname)?.[1]||url.searchParams.get('post');
 }
-export default function WorkspacePosts({templates=[]}) {
-  const [id,setId]=useState(null),[creating,setCreating]=useState(false),[loaded,setLoaded]=useState(false),[editorKey,setEditorKey]=useState(0);
+export default function WorkspacePosts({templates=[],onExit}) {
+  const [id,setId]=useState(null),[creating,setCreating]=useState(true),[loaded,setLoaded]=useState(false),[editorKey,setEditorKey]=useState(0);
+  const [canManage,setCanManage]=useState(false),[accessOpen,setAccessOpen]=useState(false);
+  const [canPartners,setCanPartners]=useState(false),[partnersOpen,setPartnersOpen]=useState(false);
+  const [deliverySettings,setDeliverySettings]=useState(false);
   const [rows,setRows]=useState([]),[cursor,setCursor]=useState(null),[search,setSearch]=useState(''),[filter,setFilter]=useState('all');
   const [destinations,setDestinations]=useState([]),[error,setError]=useState(''),[loading,setLoading]=useState(false);
   useEffect(()=>{
-    const sync=()=>{setId(currentPost());setCreating(false);setEditorKey(k=>k+1);};
+    const sync=()=>{setId(currentPost());setCreating(!currentPost());setEditorKey(k=>k+1);};
     sync();setLoaded(true);window.addEventListener('popstate',sync);
     request('destinations').then(x=>setDestinations(x.rows)).catch(e=>setError(e.message));
+    request('access').then(()=>setCanManage(true)).catch(()=>{});
+    request('partners').then(()=>setCanPartners(true)).catch(()=>{});
     return ()=>window.removeEventListener('popstate',sync);
   },[]);
   useEffect(()=>{
@@ -47,14 +57,21 @@ export default function WorkspacePosts({templates=[]}) {
     },250);
     return ()=>{cancelled=true;clearTimeout(timer);};
   },[loaded,id,creating,search,filter]);
-  function back(){setId(null);setCreating(false);setUrl(null);}
+  function back(){setId(null);setCreating(true);setEditorKey(k=>k+1);setUrl(null);onExit?.();}
   if(id||creating) return <PostEditor key={editorKey} id={id} destinations={destinations}
-    templates={templates} onBack={back} onCreated={newId=>{setId(newId);setCreating(false);setUrl(newId,true);}}
+    templates={templates} canManage={canManage} onManage={()=>setAccessOpen(true)} canPartners={canPartners} onPartners={()=>setPartnersOpen(true)}
+    accessPanel={<>{accessOpen&&<WorkspaceAccess request={request} onClose={()=>setAccessOpen(false)}/>}
+      {partnersOpen&&<WorkspacePartners request={request} destinations={destinations} onClose={()=>setPartnersOpen(false)} onChanged={()=>request('destinations').then(x=>setDestinations(x.rows)).catch(()=>{})}/>}
+      {deliverySettings&&<div className="publish-dialog"><section className="panel" role="dialog" aria-modal="true"><button onClick={()=>setDeliverySettings(false)}>Закрыть</button>
+        <WorkspacePublicationSettings request={request} destinations={destinations}/></section></div>}</>}
+    onDeliverySettings={()=>setDeliverySettings(true)}
+    onBack={back} onCreated={newId=>{setId(newId);setCreating(false);setUrl(newId,true);}}
+    onNew={()=>{setId(null);setCreating(true);setEditorKey(k=>k+1);setUrl(null);}}
     onOpen={newId=>{setId(newId);setCreating(false);setEditorKey(k=>k+1);setUrl(newId);}}/>;
   return <section className="workspace-posts">
     <div className="section-head"><div><small>FABER LAB / КОНТЕНТ</small><h2>Посты.</h2><p>Редактор, обложки и публикации.</p></div>
       <button className="primary-action" onClick={()=>setCreating(true)}>＋ Новый пост</button></div>
-    <PublicationSettings destinations={destinations}/>
+    {canManage&&<WorkspacePublicationSettings request={request} destinations={destinations}/>}
     {error&&<p role="alert" className="error">{error}</p>}
     <div className="filters"><input aria-label="Поиск постов" placeholder="Поиск по тексту…" value={search} onChange={e=>setSearch(e.target.value)}/>
       <select aria-label="Статус поста" value={filter} onChange={e=>setFilter(e.target.value)}>
@@ -71,36 +88,67 @@ export default function WorkspacePosts({templates=[]}) {
     {cursor&&<button onClick={async()=>{try{const x=await request('posts?'+new URLSearchParams({search,status:filter,cursor}));setRows(old=>[...old,...x.rows]);setCursor(x.next);}catch(e){setError(e.message);}}}>Показать ещё</button>}
   </section>;
 }
-function PublicationSettings({destinations}) {
-  const [config,setConfig]=useState(null),[channel,setChannel]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
-  useEffect(()=>{request('publication-settings').then(x=>{setConfig(x);setChannel(x.testChannel);}).catch(e=>setError(e.message));},[]);
-  async function save(enabled) {
-    setBusy(true);setError('');
-    try {const x=await request('publication-settings','POST',{testChannel:channel,richEnabled:enabled});setConfig(x);}
-    catch(e){setError(e.message);}finally{setBusy(false);}
-  }
-  return <details className="post-publication-settings"><summary>Настройки публикации</summary>
+function PostLibrary({active,onOpen,onNew,refresh,onClose}) {
+  const [rows,setRows]=useState([]),[search,setSearch]=useState(''),[filter,setFilter]=useState('all');
+  const [next,setNext]=useState(null),[error,setError]=useState('');
+  const [archiveEnabled,setArchiveEnabled]=useState(false);
+  useEffect(()=>{
+    let live=true;const timer=setTimeout(()=>request('posts?'+new URLSearchParams({search,status:filter})).then(x=>{
+      if(live){setRows(x.rows);setNext(x.next);setArchiveEnabled(!!x.archiveEnabled);setError('');}
+    }).catch(e=>{if(live)setError(e.message);}),180);
+    return ()=>{live=false;clearTimeout(timer);};
+  },[search,filter,refresh]);
+  const group=r=>r.pinned?'Закреплённые':new Date(r.updated_at).toDateString()===new Date().toDateString()?'Сегодня':'Ранее';
+  return <aside className="post-library" aria-label="Библиотека постов">
+    <div className="library-head"><strong>Мои посты</strong><button title="Свернуть библиотеку" onClick={onClose}>‹</button></div>
+    <button className="library-new" onClick={onNew}>＋ Новый пост</button>
+    <input placeholder="Поиск по тексту" aria-label="Поиск по тексту постов" value={search} onChange={e=>setSearch(e.target.value)}/>
+    <div className="library-filters">{[['all','Все'],['draft','Черновики'],['scheduled','Отложены'],['published','Опубликованы'],['edited','Изменены'],['error','Ошибки'],...(archiveEnabled?[['archive','Архив']]:[])].map(([k,l])=>
+      <button key={k} className={filter===k?'active':''} onClick={()=>setFilter(k)}>{l}</button>)}</div>
     {error&&<p role="alert">{error}</p>}
-    <label>Приватный тестовый канал<select value={channel} onChange={e=>setChannel(e.target.value)}>
-      <option value="">Не выбран</option>
-      {destinations.filter(d=>d.platform==='telegram').map(d=><option key={d.id} value={d.id.slice(9)}>{d.label}</option>)}
-    </select></label>
-    <button disabled={busy||!config} onClick={()=>save(channel===config?.testChannel&&!!config?.richEnabled)}>Сохранить канал</button>
-    <p>{config?.testedAt?'Тест Rich Messages выполнен '+new Date(config.testedAt).toLocaleString('ru-RU'):'Для Rich Messages отправьте тестовую копию из предпросмотра.'}</p>
-    <button disabled={busy||!config||(!config.richEnabled&&(!config.testedAt||channel!==config.testChannel))}
-      onClick={()=>{if(config.richEnabled||window.confirm('Вы проверили тестовую публикацию в Telegram?'))save(!config.richEnabled);}}>
-      {config?.richEnabled?'Выключить Rich Messages':'Включить Rich Messages'}
-    </button>
-  </details>;
+    {['Закреплённые','Сегодня','Ранее'].map(g=>rows.some(r=>group(r)===g)&&<div key={g} className="library-group"><small>{g}</small>
+      {rows.filter(r=>group(r)===g).map(r=><div key={r.id} className={'library-entry '+(active===r.id?'active':'')}>
+        <button className="library-card" onClick={()=>onOpen(r.id)}>
+          <strong>{r.pinned?'★ ':''}{title(r.document)}</strong><span>{r.scheduled?'Отложен':r.has_error?'Ошибка':r.edited?'Изменён':r.published?'Опубликован':'Черновик'} · {new Date(r.updated_at).toLocaleDateString('ru-RU')}</span>
+        </button>
+        <details><summary aria-label="Действия с постом">⋯</summary>
+          <button onClick={async()=>{try{const {row}=await request('posts/'+r.id+'/library','POST',{pinned:!r.pinned});setRows(a=>a.map(x=>x.id===r.id?{...x,...row}:x));}catch(e){setError(e.message);}}}>
+            {r.pinned?'Открепить':'Закрепить'}</button>
+          {archiveEnabled&&<button onClick={async()=>{try{await request('posts/'+r.id+'/library','POST',{archived:!r.archived});setRows(a=>a.filter(x=>x.id!==r.id));}catch(e){setError(e.message);}}}>
+            {r.archived?'Восстановить':'В архив'}</button>}
+        </details>
+      </div>)}</div>)}
+    {!rows.length&&!error&&<small>Постов не найдено</small>}
+    {next&&<button onClick={async()=>{try{const x=await request('posts?'+new URLSearchParams({search,status:filter,cursor:next}));setRows(a=>[...a,...x.rows]);setNext(x.next);}catch(e){setError(e.message);}}}>Ещё</button>}
+  </aside>;
 }
-function PostEditor({id:initialId,destinations,templates,onBack,onCreated,onOpen}) {
+function PostEditor({id:initialId,destinations,templates,canManage,onManage,canPartners,onPartners,onDeliverySettings,accessPanel,onBack,onCreated,onOpen,onNew}) {
   const [doc,setDoc]=useState(emptyDocument),[ready,setReady]=useState(!initialId),[saveState,setSaveState]=useState(''),[error,setError]=useState('');
   const [mode,setMode]=useState('visual'),[variant,setVariant]=useState('base'),[preview,setPreview]=useState(null),[busy,setBusy]=useState(false),[suggested,setSuggested]=useState(null);
   const [published,setPublished]=useState(false),[deliveries,setDeliveries]=useState([]),[editingPublished,setEditingPublished]=useState(false);
+  const [schedules,setSchedules]=useState([]),[operations,setOperations]=useState([]),[scheduleEdit,setScheduleEdit]=useState(null);
+  const [scheduleForm,setScheduleForm]=useState(null);
+  const [recovery,setRecovery]=useState(null);
   const [conflict,setConflict]=useState(null),[otherTarget,setOtherTarget]=useState(''),[viewTarget,setViewTarget]=useState('');
   const [pendingDelivery,setPendingDelivery]=useState(null);
   const [settingsOpen,setSettingsOpen]=useState(false);
   const [canvasView,setCanvasView]=useState('edit');
+  const [libraryOpen,setLibraryOpen]=useState(true),[sourceDraft,setSourceDraft]=useState(''),[sourceDirty,setSourceDirty]=useState(false);
+  const [editorVersion,setEditorVersion]=useState(0);
+  const sourceState=useRef({dirty:false,text:''});
+  const recoveryKey=id=>'faber-workspace-recovery:'+ (id||'new');
+  function persistLocal(document=state.current.doc){
+    const s=state.current;
+    try{localStorage.setItem(recoveryKey(s.id),JSON.stringify({revision:s.revision,document,source:sourceState.current.dirty?sourceState.current.text:null,at:Date.now()}));}
+    catch{}
+  }
+  useEffect(()=>{
+    if(!ready)return;
+    try{const item=JSON.parse(localStorage.getItem(recoveryKey(initialId))||'null');
+      if(item&&JSON.stringify(item.document)!==JSON.stringify(state.current.doc))setRecovery(item);
+      else if(item?.source)setRecovery(item);
+    }catch{}
+  },[ready,initialId]);
   const [origin,setOrigin]=useState('manual');
   const state=useRef({id:initialId,revision:0,doc:emptyDocument(),saved:'',key:crypto.randomUUID(),queue:null});
   const callbacks=useRef({onCreated,onBack});callbacks.current={onCreated,onBack};
@@ -111,17 +159,28 @@ function PostEditor({id:initialId,destinations,templates,onBack,onCreated,onOpen
     return ()=>window.removeEventListener('keydown',key);
   },[]);
   useEffect(()=>{
+    if(!settingsOpen)return;
+    const previous=document.activeElement,drawer=document.getElementById('post-settings-drawer');
+    drawer?.querySelector('button')?.focus();
+    return ()=>previous?.focus?.();
+  },[settingsOpen]);
+  useEffect(()=>{
     if(!initialId)return;
     let live=true;
     request('posts/'+initialId).then(({row})=>{
-      if(!live)return;state.current.revision=row.revision;state.current.doc=row.document;state.current.saved=JSON.stringify(row.document);
+      if(!live)return;state.current.revision=row.revision;state.current.workspaceId=row.workspace_id||null;state.current.doc=row.document;state.current.saved=JSON.stringify(row.document);
       setDoc(row.document);setOrigin(row.origin);setSuggested(row.suggested);setPublished(!!row.published);setDeliveries(row.deliveries||[]);
+      setSchedules(row.schedules||[]);setOperations(row.operations||[]);
       setViewTarget(row.deliveries?.find(d=>d.status==='sent')?.target||row.document.target);
       setReady(true);setSaveState('Сохранено');
     }).catch(e=>{if(live)setError(e.message);});
     return ()=>{live=false;};
   },[]);
   async function save(force=false) {
+    if(sourceState.current.dirty){
+      try {setMarkdown(sourceState.current.text);sourceState.current.dirty=false;setSourceDirty(false);}
+      catch(e){setError('Проверьте Markdown. '+e.message);throw e;}
+    }
     const s=state.current;
     if(s.conflict)throw Error('Сначала разрешите конфликт версий');
     if(s.queue)return s.queue;
@@ -136,7 +195,10 @@ function PostEditor({id:initialId,destinations,templates,onBack,onCreated,onOpen
           const result=s.id?await request('posts/'+s.id,'PATCH',{revision:s.revision,document:JSON.parse(snapshot)},{'If-Match':'"'+s.revision+'"'}):
             await request('posts','POST',{document:JSON.parse(snapshot),requestKey:s.key});
           const row=result.row, created=!s.id;
-          s.id=row.id;s.revision=row.revision;s.saved=snapshot;
+          const previousId=s.id;s.id=row.id;s.revision=row.revision;s.workspaceId=row.workspace_id||null;s.saved=snapshot;
+          try{if(!previousId)localStorage.removeItem(recoveryKey(null));
+            if(JSON.stringify(s.doc)===snapshot&&!sourceState.current.dirty)localStorage.removeItem(recoveryKey(s.id));
+            else persistLocal();}catch{}
           if(created)callbacks.current.onCreated(row.id);
           setSaveState('Сохранено');setError('');
         } catch(e){
@@ -154,7 +216,9 @@ function PostEditor({id:initialId,destinations,templates,onBack,onCreated,onOpen
     return s.queue;
   }
   function change(next) {
+    if(!next.target&&destinations.length)next={...next,target:destinations[0].id};
     state.current.doc=next;setDoc(next);setPreview(null);setSaveState('Изменено');
+    persistLocal(next);
     clearTimeout(timer.current);if(!state.current.conflict)timer.current=setTimeout(()=>save().catch(()=>{}),800);
   }
   useEffect(()=>{
@@ -207,6 +271,16 @@ function PostEditor({id:initialId,destinations,templates,onBack,onCreated,onOpen
   },[origin,doc.cover.mode,doc.cover.assetId]);
   async function leave(){try{await save();callbacks.current.onBack();}catch{}}
   function field(key,value){change({...state.current.doc,[key]:value});}
+  async function selectTarget(target){
+    const s=state.current,workspace=destinations.find(d=>d.id===target)?.workspaceId||null;
+    if(s.id&&workspace!==(s.workspaceId||null)){
+      if(!target||!window.confirm('Создать копию поста в другом пространстве? Настройки вариантов будут сброшены.'))return;
+      await save();
+      const {row}=await request('posts','POST',{document:{...s.doc,target,variants:{}},requestKey:crypto.randomUUID()});
+      onOpen(row.id);return;
+    }
+    field('target',target);setVariant('base');
+  }
   function applyTemplate(id) {
     const template=templates.find(t=>t.id===id)?.data;
     if(!template)return;
@@ -221,7 +295,7 @@ function PostEditor({id:initialId,destinations,templates,onBack,onCreated,onOpen
       signature:footer.includes('{signature}')?template.signature||'':'',
       target:template.channel?'telegram:'+template.channel:state.current.doc.target,
       cover:{mode:template.cover==='faber'?'faber':'none'}});
-    setVariant('base');setMode('source');
+    setVariant('base');setEditorVersion(k=>k+1);setMode('visual');
   }
   const markdown=variant==='base'?doc.markdown:doc.variants[variant]?.markdown??doc.markdown;
   const platforms=[...new Set(destinations.map(d=>d.platform))];
@@ -234,33 +308,91 @@ function PostEditor({id:initialId,destinations,templates,onBack,onCreated,onOpen
   }
   function setMarkdown(value) {
     const current=state.current.doc;
-    change(variant==='base'?{...current,markdown:value}:{...current,variants:{...current.variants,[variant]:{...current.variants[variant],markdown:value}}});
+    const parsed=importMarkdown(value),next={markdown:exportMarkdown(parsed),blockDocument:parsed};
+    change(variant==='base'?{...current,...next}:{...current,variants:{...current.variants,[variant]:{...current.variants[variant],...next}}});
+  }
+  function setBlocks(blockDocument) {
+    const current=state.current.doc,next={blockDocument,markdown:exportMarkdown(blockDocument)};
+    change(variant==='base'?{...current,...next}:{...current,variants:{...current.variants,[variant]:{...current.variants[variant],...next}}});
+  }
+  function enterSource(){
+    const structured=variant==='base'?doc.blockDocument:doc.variants[variant]?.blockDocument;
+    const text=structured?exportMarkdown(structured):markdown;
+    sourceState.current={dirty:false,text};setSourceDraft(text);setSourceDirty(false);setMode('source');setCanvasView('edit');
+  }
+  function applySource(){
+    try {if(sourceState.current.dirty)setMarkdown(sourceState.current.text);sourceState.current.dirty=false;setSourceDirty(false);setError('');setEditorVersion(k=>k+1);return true;}
+    catch(e){setError('Проверьте Markdown. '+e.message);return false;}
   }
   const footerEnabled=(variant==='base'?doc.includeFooter:doc.variants[variant]?.includeFooter??doc.includeFooter)!==false;
   function insertFooter(){
-    const current=state.current.doc,body=variant==='base'?current.markdown:current.variants[variant]?.markdown??current.markdown;
-    const markdown=[body,current.hashtags,current.signature].filter(x=>x?.trim()).join('\n\n');
-    change(variant==='base'?{...current,markdown,includeFooter:false}:{...current,
-      variants:{...current.variants,[variant]:{...current.variants[variant],markdown,includeFooter:false}}});
+    const current=state.current.doc,body=variant==='base'?current:current.variants[variant]||current;
+    const parsed=body.blockDocument||importMarkdown(body.markdown);
+    const next={version:2,blocks:[...parsed.blocks,{id:crypto.randomUUID(),type:'footer',
+      text:importMarkdown([current.hashtags,current.signature].filter(x=>x?.trim()).join('\n\n')).blocks
+        .map(b=>b.text||'').flatMap((t,i)=>i?['\n',t]:[t])}]};
+    setBlocks(next);
+    setEditorVersion(k=>k+1);
+    if(variant==='base')change({...state.current.doc,includeFooter:false});
+    else change({...state.current.doc,variants:{...state.current.doc.variants,[variant]:{...state.current.doc.variants[variant],includeFooter:false}}});
   }
   function showVisual(){
-    try{compileDocument({...emptyDocument(),markdown});setError('');setMode('visual');}
+    if(mode==='source'&&!applySource())return;
+    try{if(mode!=='source'&&!doc.blockDocument)importMarkdown(markdown);setError('');setMode('visual');}
     catch(e){setError('Исправьте разметку перед переходом в визуальный режим. '+e.message);}
   }
   async function act(fn){setBusy(true);setError('');try{await fn();}catch(e){setError(e.message);}finally{setBusy(false);}}
   async function check(){
     const saved=await save(true); if(!saved?.id)throw Error('Сначала сохраните пост');
-    const target=state.current.doc.target;
+    const target=state.current.doc.target||(published?viewTarget:'');
     if(!target)throw Error('Выберите канал публикации');
-    const view=await request('posts/'+saved.id+'/preview','POST',{revision:saved.revision,target});setPreview(view);
+    const existing=deliveries.find(d=>d.target===target&&d.status==='sent'&&!d.deleted_at);
+    const view=await request('posts/'+saved.id+'/preview','POST',{revision:saved.revision,target,existingDelivery:existing?.id});
+    setPreview({...view,existingDelivery:existing?.id});
   }
   async function publish(){
     if(!preview)return;
     const saved=await save(true);
     if(saved.revision!==preview.revision)throw Error('Пост изменился. Откройте предпросмотр снова');
+    if(preview.existingDelivery){
+      await request('posts/'+saved.id+'/messages/'+preview.existingDelivery,'POST',{action:'update',revision:saved.revision,planHash:preview.planHash});
+      setPreview(null);await refreshMeta();setSaveState('Публикация обновлена');return;
+    }
     const result=await request('posts/'+saved.id+'/publish','POST',{revision:saved.revision,target:preview.target,planHash:preview.planHash},
       {'Idempotency-Key':crypto.randomUUID()});
     setPendingDelivery({id:result.delivery_id||result.id});setPreview(null);setSaveState('Публикация в очереди');
+  }
+  async function refreshMeta(){
+    if(!state.current.id)return;
+    const {row}=await request('posts/'+state.current.id);
+    setDeliveries(row.deliveries||[]);setSchedules(row.schedules||[]);setOperations(row.operations||[]);
+    setPublished(!!row.published);setViewTarget(row.deliveries?.find(d=>d.status==='sent'&&!d.deleted_at)?.target||row.document.target);
+  }
+  async function deleteMessage(delivery){
+    if(!window.confirm('Удалить сообщение из Telegram?'))return;
+    await request('posts/'+state.current.id+'/messages/'+delivery.id,'POST',{action:'delete'});
+    await refreshMeta();setSaveState('Сообщение удалено');
+  }
+  async function resolveOperation(op,applied){
+    if(!window.confirm('Вы проверили сообщение в Telegram?'))return;
+    await request('posts/'+state.current.id+'/messages/'+op.delivery_id,'POST',{action:'resolve',applied});
+    await refreshMeta();
+  }
+  function openSchedule(id=null){
+    const previous=schedules.find(s=>s.id===id);
+    const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+    setScheduleEdit(id);setScheduleForm({date:localDateTime(previous?new Date(previous.run_at):new Date(Date.now()+3600000),zone),zone});
+  }
+  async function saveSchedule(){
+    const s=state.current,at=zonedDateTime(scheduleForm.date,scheduleForm.zone);
+    if(!preview||preview.existingDelivery)throw Error('Откройте проверку новой публикации');
+    const suffix=scheduleEdit?'/'+scheduleEdit:'';
+    await request('posts/'+s.id+'/schedule'+suffix,'POST',{revision:s.revision,target:preview.target,planHash:preview.planHash,runAt:at});
+    setScheduleForm(null);setScheduleEdit(null);setPreview(null);await refreshMeta();setSaveState('Запланировано');
+  }
+  async function cancelSchedule(id){
+    if(!window.confirm('Отменить расписание?'))return;
+    await request('posts/'+state.current.id+'/schedule/'+id,'POST',{cancel:true});await refreshMeta();
   }
   async function copyPost(){
     const {row}=await request('posts','POST',{document:state.current.doc,requestKey:crypto.randomUUID()});
@@ -278,7 +410,8 @@ function PostEditor({id:initialId,destinations,templates,onBack,onCreated,onOpen
     if(!otherTarget)return;
     const current=state.current.doc;
     change({...current,target:otherTarget,variants:{...current.variants,[otherTarget]:
-      current.variants[otherTarget]||{markdown:current.variants[otherTarget.split(':')[0]]?.markdown??current.markdown,includeFooter:true}}});
+      current.variants[otherTarget]||{markdown:current.variants[otherTarget.split(':')[0]]?.markdown??current.markdown,
+        blockDocument:current.variants[otherTarget.split(':')[0]]?.blockDocument??current.blockDocument,includeFooter:true}}});
     setVariant(otherTarget);setEditingPublished(true);
   }
   async function resolveDelivery(delivery,sent) {
@@ -291,30 +424,44 @@ function PostEditor({id:initialId,destinations,templates,onBack,onCreated,onOpen
   }
   function button(label,fn){return <button type="button" disabled={busy} onClick={()=>act(fn)}>{label}</button>;}
   if(!ready)return <section>{error?<p role="alert">{error}</p>:'Открываем пост…'} <button onClick={onBack}>← Посты</button></section>;
-  if(published&&!editingPublished)return <section className="post-editor">
-    <div className="post-editor-head"><button onClick={()=>act(leave)}>← Посты</button><span>Опубликовано</span>
-      {button('Создать копию',copyPost)}</div>
-    <div className="panel"><h3>Публикации</h3>{deliveries.filter(d=>d.status==='sent').map(d=>
-      <p key={d.id}>{destinations.find(x=>x.id===d.target)?.label||d.target} · {d.external_id||'Опубликовано'}</p>)}
-      <label>Посмотреть версию <select value={viewTarget} onChange={e=>setViewTarget(e.target.value)}>
-        {deliveries.filter(d=>d.status==='sent').map(d=><option key={d.id} value={d.target}>{destinations.find(x=>x.id===d.target)?.label||d.target}</option>)}
-      </select></label>
-      <label>Другое назначение <select value={otherTarget} onChange={e=>setOtherTarget(e.target.value)}>
-        <option value="">Выберите площадку</option>
-        {destinations.filter(d=>!deliveries.some(x=>x.target===d.id&&['sent','sending','unknown'].includes(x.status)))
-          .map(d=><option key={d.id} value={d.id}>{d.label}</option>)}
-      </select></label>
-      <button disabled={!otherTarget||busy} onClick={startOther}>Подготовить вариант</button>
-    </div>
-    {error&&<p role="alert">{error}</p>}
-    <PostPreview document={deliveries.find(d=>d.target===viewTarget&&d.status==='sent')?.document||doc} target={viewTarget} channelLabel={destinations.find(d=>d.id===viewTarget)?.label}/>
-  </section>;
-  return <section className="post-editor post-editor-fullscreen">
-    <div className="post-editor-head"><button onClick={()=>act(leave)}>← Посты</button><span role="status">{saveState||'Новый черновик'}</span>
-      <div className="post-head-actions"><button type="button" aria-expanded={settingsOpen} aria-controls="post-settings-drawer" onClick={()=>setSettingsOpen(true)}>⚙ Настройки поста</button>
-      {button('Сохранить',()=>save(true))}<button className="primary-action" disabled={busy||!!pendingDelivery} onClick={()=>act(check)}>Проверить и опубликовать</button></div></div>
+  return <section className="post-editor post-editor-fullscreen workspace-editor-shell">
+    {libraryOpen&&<PostLibrary active={state.current.id} refresh={saveState} onClose={()=>setLibraryOpen(false)}
+      onOpen={id=>{if(id!==state.current.id)act(async()=>{await save();onOpen(id);});}}
+      onNew={()=>act(async()=>{await save();onNew();})}/>}
+    <main className="workspace-editor-main">
+    <div className="post-editor-head"><button title="Вернуться в Workspace" onClick={()=>act(leave)}>←</button><button title={libraryOpen?'Свернуть библиотеку':'Открыть библиотеку'} onClick={()=>setLibraryOpen(!libraryOpen)}>{libraryOpen?'◧':'☰'}</button>
+      <div className="editor-title"><strong>{title(doc)}</strong><small role="status">{saveState||'Новый черновик'}</small></div>
+      <div className="post-head-actions">{canManage&&<><button type="button" onClick={onManage}>Доступ</button><button type="button" onClick={onDeliverySettings}>Доставка</button></>}{canPartners&&<button type="button" onClick={onPartners}>Боты</button>}<button type="button" aria-expanded={settingsOpen} aria-controls="post-settings-drawer" onClick={()=>setSettingsOpen(true)}>⚙ Настройки поста</button>
+      {button('Сохранить',()=>save(true))}<button className="primary-action" disabled={busy||!!pendingDelivery||(!doc.markdown.trim()&&doc.cover.mode==='none')} onClick={()=>act(check)}>Публикация</button></div></div>
     {error&&<p role="alert" className="error">{error}</p>}
+    {recovery&&<div className="panel" role="alert"><h3>Найдена локальная копия</h3>
+      <p>Изменения от {new Date(recovery.at).toLocaleString('ru-RU')}.</p>
+      <button onClick={()=>{
+        const s=state.current;s.doc=recovery.document;setDoc(recovery.document);
+        if(recovery.source!==null){sourceState.current={dirty:true,text:recovery.source};setSourceDraft(recovery.source);setSourceDirty(true);setMode('source');}
+        if(recovery.revision!==s.revision&&initialId){setConflict({document:JSON.parse(s.saved),revision:s.revision});s.conflict={document:JSON.parse(s.saved),revision:s.revision};}
+        setRecovery(null);setEditorVersion(k=>k+1);setSaveState('Восстановлено');
+      }}>Восстановить</button>
+      <button onClick={()=>{localStorage.removeItem(recoveryKey(state.current.id));setRecovery(null);}}>Удалить копию</button>
+    </div>}
     {pendingDelivery&&<p role="status">Публикация в очереди. Можно закрыть страницу.</p>}
+    {(published||schedules.some(s=>s.status==='scheduled')||operations.length>0)&&<details className="post-activity">
+      <summary>Публикации и расписание</summary>
+      {deliveries.filter(d=>d.status==='sent'&&!d.deleted_at).map(d=><div key={d.id}>
+        <span>{destinations.find(x=>x.id===d.target)?.label||d.target} · {d.external_id}</span>
+        {button('Проверить обновление',async()=>{field('target',d.target);await check();})}
+        {button('Удалить в Telegram',()=>deleteMessage(d))}
+      </div>)}
+      {button('Создать копию',copyPost)}
+      {schedules.filter(s=>s.status==='scheduled'||s.status==='failed'||s.status==='unknown').map(s=><div key={s.id}>
+        <span>{s.target} · {new Date(s.run_at).toLocaleString('ru-RU')} · {s.status==='scheduled'?'Отложен':s.status==='unknown'?'Нужна проверка':'Ошибка'}</span>
+        {s.error&&<small>{s.error}</small>}
+        {s.status==='scheduled'&&<>{button('Перенести',async()=>{field('target',s.target);await check();openSchedule(s.id);})}
+          {button('Отменить расписание',()=>cancelSchedule(s.id))}</>}
+      </div>)}
+      {operations.map(op=><div key={op.id}><span>{op.action==='delete'?'Удаление':'Обновление'} · требуется проверка</span>
+        {button('Применено',()=>resolveOperation(op,true))}{button('Не применено',()=>resolveOperation(op,false))}</div>)}
+    </details>}
     {conflict&&<div className="panel" role="alert"><h3>Пост изменил другой редактор</h3>
       <details open><summary>Версия на сервере</summary><pre>{conflict.document.markdown}</pre></details>
       <details><summary>Ваш текст</summary><pre>{doc.markdown}</pre></details>
@@ -339,13 +486,19 @@ function PostEditor({id:initialId,destinations,templates,onBack,onCreated,onOpen
           {destinations.map(d=><option key={d.id} value={d.id}>Для канала {d.label}</option>)}</select>
         }
         <button className={mode==='visual'&&canvasView==='edit'?'active':''} onClick={()=>{setCanvasView('edit');showVisual();}}>Визуально</button>
-        <button className={mode==='source'&&canvasView==='edit'?'active':''} onClick={()=>{setCanvasView('edit');setMode('source');}}>Markdown</button>
-        <button className={canvasView==='preview'?'active':''} onClick={()=>setCanvasView('preview')}>Предпросмотр</button>
+        <button className={mode==='source'&&canvasView==='edit'?'active':''} onClick={()=>{if(mode!=='source')enterSource();else setCanvasView('edit');}}>Markdown</button>
+        <button className={canvasView==='preview'?'active':''} onClick={()=>{if(mode==='source'&&!applySource())return;setCanvasView('preview');}}>Вид в Telegram</button>
       </div>
       {canvasView==='edit'&&<div className="post-canvas">
       {doc.cover.mode!=='none'&&doc.cover.assetId&&!doc.cover.below&&<button type="button" className="canvas-cover" onClick={()=>setSettingsOpen(true)} title="Настроить обложку"><img src={apiRoot+'media/'+doc.cover.assetId} alt="Обложка поста"/><span>Изменить обложку</span></button>}
-      {mode==='visual'?<RichEditor key={variant} markdown={markdown} onChange={setMarkdown} upload={upload}/>:
-        <textarea className="markdown-source" aria-label="Markdown" value={markdown} onChange={e=>setMarkdown(e.target.value)}/>}
+      {mode==='visual'?<RichEditor key={variant+':'+editorVersion} markdown={markdown}
+        blockDocument={variant==='base'?doc.blockDocument:doc.variants[variant]?.blockDocument||(!doc.variants[variant]?doc.blockDocument:null)}
+        onChange={setBlocks} upload={upload} workspaceId={destinations.find(d=>d.id===doc.target)?.workspaceId||null}
+        canConvert={canManage||canPartners} onSettings={()=>setSettingsOpen(true)}/>:
+        <><textarea className="markdown-source" aria-label="Markdown" value={sourceDraft} onChange={e=>{
+          sourceState.current={dirty:true,text:e.target.value};setSourceDraft(e.target.value);setSourceDirty(true);setSaveState('Изменено');persistLocal();
+          clearTimeout(timer.current);if(!state.current.conflict)timer.current=setTimeout(()=>save().catch(()=>{}),800);
+        }}/>{sourceDirty&&<button onClick={applySource}>Применить Markdown</button>}</>}
       {mode==='source'&&footerEnabled&&(doc.hashtags||doc.signature)&&<div className="panel">
         <small>Автоматический подвал</small><pre>{[doc.hashtags,doc.signature].filter(Boolean).join('\n\n')}</pre>
         {button('Вставить в текст',async()=>insertFooter())}
@@ -359,6 +512,7 @@ function PostEditor({id:initialId,destinations,templates,onBack,onCreated,onOpen
       </div>}
       {canvasView==='preview'&&<PostPreview document={doc} target={editingPublished?doc.target:variant==='base'?doc.target:variant} channelLabel={destinations.find(d=>d.id===doc.target)?.label}/>}
     </div></div>
+    </main>
     <div className={'post-drawer-layer '+(settingsOpen?'is-open':'')} aria-hidden={!settingsOpen} inert={!settingsOpen}>
       <button className="post-drawer-backdrop" aria-label="Закрыть настройки" onClick={()=>setSettingsOpen(false)}/>
       <aside id="post-settings-drawer" className="post-drawer" aria-label="Настройки поста">
@@ -368,7 +522,7 @@ function PostEditor({id:initialId,destinations,templates,onBack,onCreated,onOpen
           onChange={e=>field('includeFooter',e.target.checked)}/>Добавлять подпись и хэштеги</label>}
         {variant!=='base'&&<label className="check"><input type="checkbox" checked={footerEnabled}
           onChange={e=>field('variants',{...doc.variants,[variant]:{markdown,...doc.variants[variant],includeFooter:e.target.checked}})}/>Добавлять подпись и хэштеги</label>}
-        {!editingPublished&&<label>Канал<select aria-label="Канал" value={doc.target} onChange={e=>{field('target',e.target.value);setVariant('base');}}><option value="">Выберите площадку</option>
+        {!editingPublished&&<label>Канал<select aria-label="Канал" value={doc.target} onChange={e=>{const target=e.target.value;act(()=>selectTarget(target));}}><option value="">Выберите площадку</option>
           {destinations.map(d=><option key={d.id} value={d.id}>{d.label}</option>)}</select></label>
         }
         <label>Хэштеги<input value={doc.hashtags} onChange={e=>field('hashtags',e.target.value)}/></label>
@@ -418,7 +572,16 @@ function PostEditor({id:initialId,destinations,templates,onBack,onCreated,onOpen
         await request('posts/'+s.id+'/test','POST',{revision:s.revision,target:preview.target,planHash:preview.planHash});
         setSaveState('Тестовая копия отправлена');
       })}
-      <button disabled={busy||!!preview.plan.errors.length} onClick={()=>act(publish)}>Подтвердить публикацию</button>
+      {!preview.existingDelivery&&<button disabled={busy||!!preview.plan.errors.length} onClick={()=>openSchedule()}>Запланировать</button>}
+      <button disabled={busy||!!preview.plan.errors.length} onClick={()=>act(publish)}>{preview.existingDelivery?'Обновить публикацию':'Подтвердить публикацию'}</button>
     </div></div>}
+    {scheduleForm&&<div role="dialog" aria-modal="true" className="publish-dialog"><div className="panel">
+      <h3>{scheduleEdit?'Перенести публикацию':'Запланировать публикацию'}</h3>
+      <label>Дата и время<input type="datetime-local" value={scheduleForm.date} onChange={e=>setScheduleForm({...scheduleForm,date:e.target.value})}/></label>
+      <label>Часовой пояс<input value={scheduleForm.zone} onChange={e=>setScheduleForm({...scheduleForm,zone:e.target.value})}/></label>
+      <p>Будет отправлена сохранённая версия {state.current.revision}.</p>
+      {button('Сохранить расписание',saveSchedule)} <button onClick={()=>{setScheduleForm(null);setScheduleEdit(null);}}>Отмена</button>
+    </div></div>}
+    {accessPanel}
   </section>;
 }

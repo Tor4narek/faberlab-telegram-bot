@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { compileDocument, safeLink, plainBlocks } from '../../lib/post-document.mjs';
+import katex from 'katex';
+import 'katex/dist/katex.min.css';
 
 const profiles = {
   desktop:{label:'Telegram Desktop',font:'Open Sans, Arial, sans-serif',size:13,width:560},
@@ -21,21 +23,50 @@ function Inline({value}) {
     case 'code':return <code>{inner}</code>;
     case 'spoiler':return <details className="tg-spoiler"><summary>Спойлер</summary>{inner}</details>;
     case 'url':return safeLink(value.url)?<a href={safeLink(value.url)} target="_blank" rel="noreferrer">{inner}</a>:inner;
+    case 'button':return safeLink(value.button?.url)?<a className="tg-inline-button" href={safeLink(value.button.url)}>{value.button.text} ↗</a>:null;
+    case 'custom_emoji':return <span title={'Emoji '+value.custom_emoji_id}>{value.alternative_text}</span>;
+    case 'date_time':return <time dateTime={new Date(value.unix_time*1000).toISOString()}>{new Date(value.unix_time*1000).toLocaleString('ru-RU')}</time>;
+    case 'anchor_link':return <a href={'#tg-'+value.anchor_name}>{inner}</a>;
+    case 'reference_link':return <a href={'#tg-'+value.reference_name}>{inner}</a>;
+    case 'reference':return <span id={'tg-'+value.name}>{inner}</span>;
+    case 'mathematical_expression':return <MathView expression={value.expression}/>;
     default:return inner;
   }
 }
+function MathView({expression}) {
+  let html;try{html=katex.renderToString(expression||'',{throwOnError:true,trust:false});}catch{return <code>{expression}</code>;}
+  return <span dangerouslySetInnerHTML={{__html:html}}/>;
+}
 function Block({block:b}) {
-  if (b.type==='photo') return b.assetId?<img className="tg-inline-photo" src={'/api/workspace/v1/media/'+b.assetId} alt={b.alt||''}/>:null;
+  const mediaUrl=b.assetId?'/api/workspace/v1/media/'+b.assetId:null;
+  const caption=b.caption?.text??b.caption;
+  const cap=caption?<div className="tg-caption"><Inline value={caption}/>{b.caption?.credit&&<Inline value={b.caption.credit}/>}</div>:null;
+  if (b.type==='photo') return mediaUrl?<figure><img className="tg-inline-photo" src={mediaUrl} alt={b.alt||''}/>{cap}</figure>:null;
+  if (['video','animation'].includes(b.type))return mediaUrl?<figure><video controls={b.type==='video'} autoPlay={b.type==='animation'} muted={b.type==='animation'} loop={b.type==='animation'} src={mediaUrl}/>{cap}</figure>:null;
+  if (b.type==='audio')return mediaUrl?<figure>{b.audioCoverId&&<img className="audio-cover-thumb" src={'/api/workspace/v1/media/'+b.audioCoverId} alt="Обложка аудио"/>}<audio controls src={mediaUrl}/>{cap}</figure>:null;
+  if (b.type==='document')return mediaUrl?<figure><a href={mediaUrl} download>▤ Файл</a>{cap}</figure>:null;
   if (b.type==='heading') return <div className={'tg-heading h'+b.size}><Inline value={b.text}/></div>;
   if (b.type==='paragraph') return <div className="tg-paragraph"><Inline value={b.text}/></div>;
   if (b.type==='pre') return <pre><Inline value={b.text}/></pre>;
+  if (b.type==='footer')return <footer><Inline value={b.text}/></footer>;
+  if (b.type==='pullquote')return <aside className="tg-pullquote"><Inline value={b.text}/>{b.credit&&<small><Inline value={b.credit}/></small>}</aside>;
+  if (b.type==='mathematical_expression')return <div className="tg-formula"><MathView expression={b.expression}/></div>;
+  if (b.type==='anchor')return <span id={'tg-'+b.name}/>;
+  if (b.type==='details')return <details open={b.is_open}><summary><Inline value={b.summary}/></summary>{b.blocks.map((x,i)=><Block key={i} block={x}/>)}</details>;
+  if (b.type==='buttons')return <div className="tg-buttons"><div style={{justifyContent:b.align}}>{b.buttons.map((x,i)=><a key={i} href={safeLink(x.url)||undefined}>{x.text} ↗</a>)}</div></div>;
+  if (['collage','slideshow','album'].includes(b.type))return <figure className={'tg-'+b.type}><div>{b.blocks.map((x,i)=><Block key={i} block={x}/>)}</div>{cap}</figure>;
+  if (b.type==='map'){
+    const lat=b.location.latitude,lon=b.location.longitude,delta=180/Math.pow(2,b.zoom);
+    const src='https://www.openstreetmap.org/export/embed.html?bbox='+[lon-delta,Math.max(-90,lat-delta/2),lon+delta,Math.min(90,lat+delta/2)].join(',')+'&marker='+lat+','+lon;
+    return <figure><iframe title="Карта" loading="lazy" src={src} style={{width:'100%',height:Math.min(b.height,400),border:0}}/>{cap}</figure>;
+  }
   if (b.type==='divider') return <hr/>;
   if (b.type==='blockquote'||b.type==='expandable_blockquote') {
-    const content=b.blocks.map((x,i)=><Block key={i} block={x}/>);
+    const content=<>{b.blocks.map((x,i)=><Block key={i} block={x}/>)}{b.credit&&<cite><Inline value={b.credit}/></cite>}</>;
     return b.type==='blockquote'?<blockquote>{content}</blockquote>:<details><summary>Цитата</summary><blockquote>{content}</blockquote></details>;
   }
-  if (b.type==='list') return <div>{b.items.map((item,i)=><div className="tg-list" key={i}><span>{item.value?item.value+'.':'•'}</span><div>{item.blocks.map((x,j)=><Block key={j} block={x}/>)}</div></div>)}</div>;
-  if (b.type==='table') return <div className="tg-table"><table><tbody>{b.cells.map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j} style={{textAlign:c.align}}>{c.is_header?<strong><Inline value={c.text}/></strong>:<Inline value={c.text}/>}</td>)}</tr>)}</tbody></table></div>;
+  if (b.type==='list') return <div>{b.items.map((item,i)=><div className="tg-list" key={i}><span>{item.has_checkbox?(item.is_checked?'☑':'☐'):item.value?item.value+'.':'•'}</span><div>{item.blocks.map((x,j)=><Block key={j} block={x}/>)}</div></div>)}</div>;
+  if (b.type==='table') return <div className="tg-table"><table><tbody>{b.cells.map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j} style={{textAlign:c.align}}>{c.is_header?<strong><Inline value={c.text}/></strong>:<Inline value={c.text}/>}</td>)}</tr>)}</tbody></table>{b.caption&&<Inline value={b.caption}/>}</div>;
   return null;
 }
 export default function PostPreview({document:doc,target,channelLabel}) {

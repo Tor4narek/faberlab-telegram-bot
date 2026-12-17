@@ -26,6 +26,7 @@ async function handle(req, context) {
     }
     if (resource === 'logout') return Response.json({ ok: true }, { headers: { 'Set-Cookie': 'dot_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' } });
     if (!role) return response({ error: 'Войдите в систему' }, 401);
+    if(role==='workspace'&&resource!=='me')return response({error:'Недостаточно прав'},403);
     const db = getPool();
     if (resource === 'me') return response({ role });
     if(resource==='posts'&&role==='editor') {

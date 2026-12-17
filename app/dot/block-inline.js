@@ -1,0 +1,97 @@
+'use client';
+import { useEffect, useRef } from 'react';
+import { blockLink, plainInline } from '../../lib/post-blocks.mjs';
+
+const tags={bold:'strong',italic:'em',underline:'u',strikethrough:'s',code:'code',spoiler:'span',url:'a'};
+function nodeFor(v) {
+  if(typeof v==='string'||v==null)return document.createTextNode(v||'');
+  if(Array.isArray(v)){const f=document.createDocumentFragment();v.forEach(x=>f.append(nodeFor(x)));return f;}
+  if(!tags[v.type]){
+    const el=document.createElement('span');el.contentEditable='false';el.className='inline-token';el.tabIndex=0;
+    el.dataset.faberInline=JSON.stringify(v);el.textContent=plainInline(v)||v.button?.text||'Вставка';return el;
+  }
+  const el=document.createElement(tags[v.type]);
+  if(v.type==='spoiler')el.dataset.spoiler='true';
+  if(v.type==='url')el.setAttribute('href',blockLink(v.url)||'');
+  el.append(nodeFor(v.text));return el;
+}
+function readNode(n) {
+  if(n.nodeType===3)return n.textContent;
+  if(n.nodeType!==1)return '';
+  if(n.dataset?.faberInline){try{return JSON.parse(n.dataset.faberInline);}catch{return n.textContent;}}
+  if(['SCRIPT','STYLE','IFRAME','OBJECT','SVG'].includes(n.tagName))return '';
+  if(n.tagName==='BR')return '\n';
+  const children=[...n.childNodes].map(readNode).filter(x=>x!=='');
+  const text=children.length===1?children[0]:children;
+  const type={B:'bold',STRONG:'bold',I:'italic',EM:'italic',U:'underline',S:'strikethrough',STRIKE:'strikethrough',DEL:'strikethrough',CODE:'code'}[n.tagName]
+    ||(n.dataset?.spoiler?'spoiler':null);
+  if(type)return {type,text};
+  if(n.tagName==='A'){const url=blockLink(n.getAttribute('href'));return url?{type:'url',text,url}:text;}
+  // Browsers use inline styles when pasting from office editors.
+  let value=text;
+  if(n.style?.fontWeight==='bold'||Number(n.style?.fontWeight)>=600)value={type:'bold',text:value};
+  if(n.style?.fontStyle==='italic')value={type:'italic',text:value};
+  if(n.style?.textDecorationLine?.includes('underline'))value={type:'underline',text:value};
+  if(n.style?.textDecorationLine?.includes('line-through'))value={type:'strikethrough',text:value};
+  return ['DIV','P'].includes(n.tagName)?['\n',value]:value;
+}
+function readRoot(el) {
+  const nodes=[...el.childNodes].map(readNode).filter(x=>x!=='');
+  return nodes.length===1?nodes[0]:nodes;
+}
+function splitAtSelection(el){
+  const s=window.getSelection();if(!s?.rangeCount||!el.contains(s.anchorNode))return null;
+  const selected=s.getRangeAt(0),before=document.createRange(),after=document.createRange();
+  before.selectNodeContents(el);before.setEnd(selected.startContainer,selected.startOffset);
+  after.selectNodeContents(el);after.setStart(selected.endContainer,selected.endOffset);
+  return [readRoot(before.cloneContents()),readRoot(after.cloneContents())];
+}
+export function inlineCommand(command,value) {
+  const selection=window.getSelection();
+  if(!selection?.anchorNode)return;
+  if(command==='link'){
+    const url=blockLink(value);if(!url)return;
+    document.execCommand('createLink',false,url);
+  }else if(command==='spoiler'||command==='code'){
+    const range=selection.rangeCount?selection.getRangeAt(0):null;if(!range||range.collapsed)return;
+    const el=document.createElement(command==='code'?'code':'span');
+    if(command==='spoiler')el.dataset.spoiler='true';
+    el.append(range.extractContents());range.insertNode(el);range.selectNodeContents(el);
+    selection.removeAllRanges();selection.addRange(range);
+  }else if(command==='insert'){
+    const range=selection.rangeCount?selection.getRangeAt(0):null;if(!range)return;
+    range.deleteContents();const node=nodeFor(value),last=node.nodeType===11?node.lastChild:node;
+    if(!last)return;range.insertNode(node);range.setStartAfter(last);range.collapse(true);
+    selection.removeAllRanges();selection.addRange(range);
+  }else document.execCommand(command,false);
+  const el=(selection.anchorNode?.nodeType===1?selection.anchorNode:selection.anchorNode?.parentElement)?.closest('[data-inline-editor]');
+  el?.dispatchEvent(new Event('input',{bubbles:true}));
+}
+export default function InlineEditor({value='',onChange,onFocus,onKeyDown,onSplit,onTokenEdit,placeholder='Введите текст',className='',label='Текст',align}) {
+  const ref=useRef(null),last=useRef(null);
+  useEffect(()=>{
+    const el=ref.current, serialized=JSON.stringify(value);
+    if(!el||last.current===serialized)return;
+    el.replaceChildren(nodeFor(value));last.current=serialized;
+  },[value]);
+  function changed(){const next=readRoot(ref.current);last.current=JSON.stringify(next);onChange(next);}
+  function paste(e){
+    e.preventDefault();const html=e.clipboardData.getData('text/html');
+    if(html){
+      const parsed=new DOMParser().parseFromString(html,'text/html');
+      const safe=[...parsed.body.childNodes].map(readNode);
+      const sel=window.getSelection();if(!sel?.rangeCount)return;
+      const range=sel.getRangeAt(0);range.deleteContents();
+      const fragment=nodeFor(safe),end=fragment.lastChild;range.insertNode(fragment);
+      if(end){range.setStartAfter(end);range.collapse(true);sel.removeAllRanges();sel.addRange(range);}
+    }else document.execCommand('insertText',false,e.clipboardData.getData('text/plain'));
+    changed();
+  }
+  return <div ref={ref} data-inline-editor contentEditable suppressContentEditableWarning role="textbox"
+    aria-label={label} aria-multiline="true" data-placeholder={placeholder} className={'block-inline '+className}
+    style={{textAlign:align||'left'}} onInput={changed} onPaste={paste}
+    onFocus={e=>onFocus?.(e)} onDoubleClick={e=>{const el=e.target.closest('[data-faber-inline]');if(el)onTokenEdit?.(el);}}
+    onKeyDown={e=>{if(e.key==='Enter'&&e.target.dataset?.faberInline){e.preventDefault();onTokenEdit?.(e.target);return;}
+      if(e.key==='Enter'&&!e.shiftKey&&onSplit){const parts=splitAtSelection(ref.current);if(parts){e.preventDefault();onSplit(...parts);return;}}
+      if(e.key==='Enter'&&e.shiftKey){e.preventDefault();document.execCommand('insertLineBreak');return;}onKeyDown?.(e);}}/>;
+}
