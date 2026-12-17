@@ -134,6 +134,13 @@ try{
   assert.equal(afterDrag[1],beforeDrag[0],'Перетаскивание блока мышью');
   await page.getByRole('button',{name:'Отменить',exact:true}).click();
   assert.deepEqual(await firstBlocks.evaluateAll(els=>els.map(el=>el.dataset.blockId)),beforeDrag);
+  await page.getByRole('button',{name:'＋ Добавить блок',exact:true}).click();
+  await page.getByRole('dialog',{name:'Добавить блок'}).getByRole('button',{name:/Обычный текст$/}).click();
+  const emptyBlock=firstBlocks.last(),emptyText=emptyBlock.getByRole('textbox',{name:'Текст',exact:true});
+  await emptyText.fill('Временный текст');await emptyText.fill('   ');
+  assert.equal(await firstBlocks.count(),beforeDrag.length+1,'Блок остаётся во время ввода');
+  await firstBlocks.first().getByRole('textbox',{name:'Текст',exact:true}).click();
+  assert.deepEqual(await firstBlocks.evaluateAll(els=>els.map(el=>el.dataset.blockId)),beforeDrag,'Пустой блок удалён после выхода');
   await page.getByRole('button',{name:/Блоки/}).click();
   const picker=page.getByRole('dialog',{name:'Добавить блок'});
   const command=label=>picker.getByRole('button',{name:new RegExp(label+'$')});
@@ -154,6 +161,10 @@ try{
       await dialog.getByRole('button',{name:'Вставить',exact:true}).click();
       await dialog.waitFor({state:'hidden'});
     }
+    if(entry.key.startsWith('heading')||['paragraph','pullquote'].includes(entry.key)){
+      await page.locator('.editor-block.selected').last().locator('[data-inline-editor]').first().fill('Текст блока');
+    }
+    if(entry.key==='code')await page.getByRole('textbox',{name:'Код'}).last().fill('const value = 1;');
     assert.equal(await page.locator('.block-editor [role="alert"]').count(),0,entry.key);
   }
   // Every inserted top-level block can be moved, copied and removed.

@@ -210,6 +210,23 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     if(!next.blocks.length)next.blocks.push(createBlock('paragraph'));
     commit(next);
   }
+  function removeEmptyTextBlock(id) {
+    if(!canEdit)return;
+    const block=locations(current.current.blocks).find(x=>x.b.id===id)?.b;
+    if(!block||!['paragraph','heading','footer','pullquote','pre'].includes(block.type))return;
+    if(plainInline(block.text).trim()||plainInline(block.credit).trim())return;
+    const next=copy(current.current),found=locations(next.blocks).find(x=>x.b.id===id);
+    // Keep an editable paragraph when the document would otherwise be empty.
+    if(found.siblings===next.blocks&&next.blocks.length===1){
+      if(found.b.type!=='paragraph'){
+        next.blocks[0]={id:found.b.id,type:'paragraph',text:''};commit(next);
+      }
+      return;
+    }
+    found.siblings.splice(found.index,1);
+    setActive(old=>old===id?(found.siblings[Math.min(found.index,found.siblings.length-1)]?.id||found.parent||null):old);
+    commit(next);
+  }
   function moveInto(id,groupId){
     const next=copy(current.current),all=locations(next.blocks),from=all.find(x=>x.b.id===id),to=all.find(x=>x.b.id===groupId);
     if(!from||!to||!groupMedia.includes(from.b.type)||!mediaGroups.includes(to.b.type))return;
@@ -631,7 +648,12 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
       dropTarget?.id===b.id&&(dropTarget.after?'drop-after':'drop-before'),issues.length&&'has-publication-issue'].filter(Boolean).join(' ');
     return <div key={b.id} data-block-id={b.id} className={classes} tabIndex={issues.length?-1:undefined}
       aria-describedby={issues.length?issueId:undefined}
-      onFocus={e=>{e.stopPropagation();setActive(b.id);}}>
+      onFocus={e=>{e.stopPropagation();setActive(b.id);}}
+      onBlur={e=>{
+        if(e.target.closest('[data-block-id]')!==e.currentTarget||e.currentTarget.contains(e.relatedTarget))return;
+        if(menu?.id===b.id||tokenDialog)return;
+        removeEmptyTextBlock(b.id);
+      }}>
       <div className="block-handle">
         <button type="button" title="Перетащить блок или переместить стрелками" aria-label="Перетащить блок"
           onPointerDown={e=>pointerStart(e,b.id)} onPointerMove={pointerMove} onPointerUp={e=>pointerEnd(e)}
