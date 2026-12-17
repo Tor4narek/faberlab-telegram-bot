@@ -229,8 +229,12 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     rememberSelection();
     if(!anchor&&where.slash){
       const selection=window.getSelection();
-      const rect=selection?.rangeCount?selection.getRangeAt(0).getBoundingClientRect():null;
-      if(rect)anchor={getBoundingClientRect:()=>rect};
+      const caret=selection?.rangeCount?selection.getRangeAt(0).getBoundingClientRect():null;
+      const editor=where.editor;
+      anchor={
+        getBoundingClientRect:()=>caret?.height?caret:editor.getBoundingClientRect(),
+        focus:()=>restoreSelection()
+      };
     }
     menuAnchor.current=anchor||root.current?.querySelector('.block-toolbar');
     setToolMenu(null);setQuery('');setChoice(0);setMenu(where);setFloating(null);
@@ -239,7 +243,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     rememberSelection();toolAnchor.current=anchor;
     setMenu(null);setFloating(null);setToolMenu(old=>old===kind?null:kind);
   }
-  function cancelMenu(){const slash=menu?.slash;setMenu(null);if(slash&&restoreSelection())inlineCommand('insert','/');}
+  function cancelMenu(){setMenu(null);}
   function insert(key,where=menu||{id:active,position:'after'}) {
     if(['inlineButton','section','datetime','footnote'].includes(key)){
       setMenu(null);openToken(key);return;
@@ -498,12 +502,25 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     list.splice(left+1,1);
     focusAfter.current=first.id;caretAfter.current={id:first.id,offset};setActive(first.id);commit(next);
   }
-  function inlineKey(e,id,field='text') {
-    if(e.key==='/'&&!e.ctrlKey&&!e.metaKey){
-      const s=window.getSelection();if(s?.isCollapsed&&s.anchorOffset===0&&!(s.anchorNode?.textContent||'').trim()){
-        e.preventDefault();openMenu({id,position:'after',slash:true});return;
+  function openSlashMenu(e,id) {
+    if(canEdit&&!e.nativeEvent.isComposing){
+      const editor=e.currentTarget, selection=window.getSelection();
+      if(selection?.isCollapsed&&selection.rangeCount&&editor.contains(selection.anchorNode)){
+        const before=document.createRange();
+        before.selectNodeContents(editor);
+        before.setEnd(selection.anchorNode,selection.anchorOffset);
+        const textBefore=before.toString();
+        if(!textBefore||/\s$/.test(textBefore)||atInlineBoundary(editor,'start')){
+          e.preventDefault();
+          openMenu({id,position:'after',slash:true,editor});
+          return true;
+        }
       }
     }
+    return false;
+  }
+  function inlineKey(e,id,field='text') {
+    if(field==='text'&&e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&openSlashMenu(e,id))return;
     if(e.key==='Enter'&&!e.shiftKey&&field==='text'){
       const b=locations(current.current.blocks).find(x=>x.b.id===id)?.b;
       if(b&&['paragraph','heading','footer','pullquote'].includes(b.type)){e.preventDefault();addParagraphAfter(id);}
@@ -677,6 +694,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     return <InlineEditor value={b[field]??''} label={label} className={className} align={b.align}
       placeholder={field==='credit'?'Автор':field==='caption'?label:b.type==='heading'?'Заголовок':b.type==='footer'?'Подвал: мелкий текст в конце поста':'Введите текст'}
       onTokenEdit={editToken}
+      onBeforeInput={field==='text'?e=>{if(e.data==='/')openSlashMenu(e,b.id);}:undefined}
       onPasteMarkdown={(source,before,after)=>pasteMarkdown(b,field,source,before,after)}
       onSplit={field==='text'&&['paragraph','heading','footer','pullquote'].includes(b.type)?(a,c)=>splitBlock(b.id,a,c):undefined}
       onFocus={()=>setActive(b.id)} onChange={v=>{

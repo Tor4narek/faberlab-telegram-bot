@@ -122,7 +122,7 @@ export function inlineCommand(command,value) {
   const el=(selection.anchorNode?.nodeType===1?selection.anchorNode:selection.anchorNode?.parentElement)?.closest('[data-inline-editor]');
   el?.dispatchEvent(new Event('input',{bubbles:true}));
 }
-export default function InlineEditor({value='',onChange,onFocus,onKeyDown,onSplit,onTokenEdit,onPasteMarkdown,placeholder='Введите текст',className='',label='Текст',align}) {
+export default function InlineEditor({value='',onChange,onFocus,onKeyDown,onBeforeInput,onSplit,onTokenEdit,onPasteMarkdown,placeholder='Введите текст',className='',label='Текст',align}) {
   const ref=useRef(null),last=useRef(null);
   useEffect(()=>{
     const el=ref.current, serialized=JSON.stringify(value);
@@ -149,7 +149,7 @@ export default function InlineEditor({value='',onChange,onFocus,onKeyDown,onSpli
   }
   return <div ref={ref} data-inline-editor contentEditable suppressContentEditableWarning role="textbox"
     aria-label={label} aria-multiline="true" data-placeholder={placeholder} className={'block-inline '+className}
-    style={{textAlign:align||'left'}} onInput={changed} onPaste={paste}
+    style={{textAlign:align||'left'}} onInput={changed} onBeforeInput={onBeforeInput} onPaste={paste}
     onFocus={e=>onFocus?.(e)} onDoubleClick={e=>{const el=e.target.closest('[data-faber-inline]');if(el)onTokenEdit?.(el);}}
     onKeyDown={e=>{if(e.key==='Enter'&&e.target.dataset?.faberInline){e.preventDefault();onTokenEdit?.(e.target);return;}
       if(e.key==='Enter'&&!e.shiftKey&&onSplit){const parts=splitAtSelection(ref.current);if(parts){e.preventDefault();onSplit(...parts);return;}}
