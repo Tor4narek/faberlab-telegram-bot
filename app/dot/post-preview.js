@@ -16,6 +16,14 @@ const methodLabels = {
   sendMessage:'Текстовое сообщение', sendPhoto:'Фото с подписью',
   sendMediaGroup:'Альбом', sendRichMessage:'Rich Message'
 };
+function InlineSpoiler({children}) {
+  const [revealed,setRevealed]=useState(false);
+  if(revealed)return children;
+  return <span className="tg-spoiler" role="button" tabIndex={0} aria-label="Показать спойлер"
+    onClick={()=>setRevealed(true)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setRevealed(true);}}}>
+    <span inert aria-hidden="true">{children}</span>
+  </span>;
+}
 function Inline({value}) {
   if (typeof value === 'string') return value;
   if (Array.isArray(value)) return value.map((v,i)=><Inline key={i} value={v}/>);
@@ -27,7 +35,7 @@ function Inline({value}) {
     case 'underline':return <u>{inner}</u>;
     case 'strikethrough':return <s>{inner}</s>;
     case 'code':return <code>{inner}</code>;
-    case 'spoiler':return <details className="tg-spoiler"><summary>Спойлер</summary>{inner}</details>;
+    case 'spoiler':return <InlineSpoiler>{inner}</InlineSpoiler>;
     case 'url':return safeLink(value.url)?<a href={safeLink(value.url)} target="_blank" rel="noreferrer">{inner}</a>:inner;
     case 'button':return safeLink(value.button?.url)?<a className="tg-inline-button" href={safeLink(value.button.url)}>{value.button.text} ↗</a>:null;
     case 'custom_emoji':return <span title={'Emoji '+value.custom_emoji_id}>{value.alternative_text}</span>;
@@ -50,6 +58,13 @@ function SpoilerMedia({hidden,children}) {
     <div className={revealed?'':'tg-media-concealed'} inert={!revealed}>{children}</div>
     {!revealed&&<button type="button" onClick={()=>setRevealed(true)}>Показать медиа</button>}
   </div>;
+}
+function ExpandableQuote({children}) {
+  const [expanded,setExpanded]=useState(false);
+  return <blockquote className="tg-expandable-quote">
+    <div className={expanded?'':'tg-quote-collapsed'}>{children}</div>
+    <button type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded?'Свернуть':'Показать полностью'}</button>
+  </blockquote>;
 }
 function Block({block:b}) {
   const mediaUrl=b.assetId?'/api/workspace/v1/media/'+b.assetId:null;
@@ -85,10 +100,13 @@ function Block({block:b}) {
   if (b.type==='divider') return <hr/>;
   if (b.type==='blockquote'||b.type==='expandable_blockquote') {
     const content=<>{b.blocks.map((x,i)=><Block key={i} block={x}/>)}{b.credit&&<cite><Inline value={b.credit}/></cite>}</>;
-    return b.type==='blockquote'?<blockquote>{content}</blockquote>:<details><summary>Цитата</summary><blockquote>{content}</blockquote></details>;
+    return b.type==='blockquote'?<blockquote>{content}</blockquote>:<ExpandableQuote>{content}</ExpandableQuote>;
   }
   if (b.type==='list') return <div>{b.items.map((item,i)=><div className="tg-list" key={i}><span>{item.has_checkbox?(item.is_checked?'☑':'☐'):item.value?item.value+'.':'•'}</span><div>{item.blocks.map((x,j)=><Block key={j} block={x}/>)}</div></div>)}</div>;
-  if (b.type==='table') return <div className="tg-table"><table><tbody>{b.cells.map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j} style={{textAlign:c.align}}>{c.is_header?<strong><Inline value={c.text}/></strong>:<Inline value={c.text}/>}</td>)}</tr>)}</tbody></table>{b.caption&&<Inline value={b.caption}/>}</div>;
+  if (b.type==='table') return <div className={'tg-table'+(b.is_bordered?' bordered':'')+(b.is_striped?' striped':'')+(b.is_compact?' compact':'')}>
+    <table><tbody>{b.cells.map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j} style={{textAlign:c.align}}>{c.is_header?<strong><Inline value={c.text}/></strong>:<Inline value={c.text}/>}</td>)}</tr>)}</tbody></table>
+    {b.caption&&<div className="tg-caption"><Inline value={b.caption}/></div>}
+  </div>;
   return null;
 }
 export default function PostPreview({document:doc,target,channelLabel,publicationPlan,showFeed=false}) {

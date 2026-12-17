@@ -2,8 +2,8 @@ import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { catalog } from '../lib/post-blocks.mjs';
-import { compileDocument } from '../lib/post-document.mjs';
+import { catalog, createBlock, exportMarkdown } from '../lib/post-blocks.mjs';
+import { compileDocument, emptyDocument } from '../lib/post-document.mjs';
 
 const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH||'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true,args:['--no-sandbox']});
 const page=await browser.newPage({viewport:{width:1600,height:1000}});
@@ -134,6 +134,13 @@ try{
   assert.equal(afterDrag[1],beforeDrag[0],'Перетаскивание блока мышью');
   await page.getByRole('button',{name:'Отменить',exact:true}).click();
   assert.deepEqual(await firstBlocks.evaluateAll(els=>els.map(el=>el.dataset.blockId)),beforeDrag);
+  await firstBlocks.first().getByRole('button',{name:'Перетащить блок'}).click();
+  assert.equal(await firstBlocks.first().evaluate(el=>el.classList.contains('block-node-selected')),true,'Ручка выбирает блок');
+  assert.equal(await page.locator('.block-handle details').count(),0,'Меню с тремя точками удалено');
+  await page.keyboard.press('Delete');
+  assert.deepEqual(await firstBlocks.evaluateAll(els=>els.map(el=>el.dataset.blockId)),beforeDrag.slice(1),'Delete удаляет выбранный блок');
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await firstBlocks.evaluateAll(els=>els.map(el=>el.dataset.blockId)),beforeDrag,'Отмена удаления');
   await page.getByRole('button',{name:'＋ Добавить блок',exact:true}).click();
   await page.getByRole('dialog',{name:'Добавить блок'}).getByRole('button',{name:/Обычный текст$/}).click();
   const emptyBlock=firstBlocks.last(),emptyText=emptyBlock.getByRole('textbox',{name:'Текст',exact:true});
@@ -161,7 +168,7 @@ try{
       await dialog.getByRole('button',{name:'Вставить',exact:true}).click();
       await dialog.waitFor({state:'hidden'});
     }
-    if(entry.key.startsWith('heading')||['paragraph','pullquote'].includes(entry.key)){
+    if(entry.key.startsWith('heading')||['paragraph','pullquote','footer'].includes(entry.key)){
       await page.locator('.editor-block.selected').last().locator('[data-inline-editor]').first().fill('Текст блока');
     }
     if(entry.key==='code')await page.getByRole('textbox',{name:'Код'}).last().fill('const value = 1;');
@@ -174,9 +181,9 @@ try{
   const originalOrder=await blockOrder();
   const undo=()=>page.getByRole('button',{name:'Отменить',exact:true}).click();
   async function blockAction(id,label){
-    const handle=page.locator(`[data-block-id="${id}"] > .block-handle > details`);
-    await handle.locator('summary').click();
-    await handle.getByRole('button',{name:label,exact:true}).click();
+    const handle=page.locator(`[data-block-id="${id}"] > .block-handle > .block-drag-handle`);
+    await handle.click({button:'right'});
+    await page.getByRole('dialog',{name:'Действия с блоком'}).getByRole('button',{name:label,exact:true}).click();
   }
   for(const [index,id] of originalOrder.entries()){
     const block=page.locator(`[data-block-id="${id}"]`);
@@ -255,8 +262,18 @@ try{
     assert.deepEqual(group.children.map(b=>b.filename),['sample.png','sample-1.png'],type);
   }
   const encoded=JSON.stringify(saved);
-  for(const type of ['paragraph','list','blockquote','expandable_blockquote','divider','details','pullquote','table','map','buttons','pre','mathematical_expression','reference','anchor','button','anchor_link','date_time','reference_link','photo','gallery','collage','slideshow'])
+  for(const type of ['paragraph','list','blockquote','expandable_blockquote','divider','details','pullquote','footer','table','map','buttons','pre','mathematical_expression','reference','anchor','button','anchor_link','date_time','reference_link','photo','gallery','collage','slideshow'])
     assert.ok(encoded.includes('"type":"'+type+'"'),'Missing '+type);
+  await page.getByRole('button',{name:'Вид в Telegram',exact:true}).click();
+  const bubble=page.locator('.post-preview .tg-bubble');await bubble.waitFor();
+  for(const selector of ['.tg-heading','.tg-paragraph','pre','blockquote','.tg-expandable-quote','hr','details','footer',
+    '.tg-pullquote','.tg-table.bordered','iframe[title="Карта"]','.tg-buttons a','.tg-formula',
+    '.tg-inline-button','figure img','.tg-album','.tg-collage','.tg-slideshow'])
+    assert.ok(await bubble.locator(selector).count(),'Нет в предпросмотре '+selector);
+  await bubble.getByRole('button',{name:'Показать полностью'}).click();
+  await bubble.getByRole('button',{name:'Свернуть'}).waitFor();
+  await page.getByRole('button',{name:'Визуально',exact:true}).click();
+  await page.locator('.block-editor').waitFor();
   await page.getByRole('button',{name:/Блоки/}).click();await command('Таблица').click();
   await page.getByRole('textbox',{name:'Ячейка 2-2'}).last().fill('Ячейка');
   await page.getByRole('button',{name:'＋ Строка'}).last().click();
@@ -402,6 +419,25 @@ try{
   await mini.getByRole('dialog',{name:'Действия с постом'}).getByLabel('Тема Workspace').selectOption('dark');
   await mini.locator('html[data-workspace-theme="dark"]').waitFor();
   await mini.close();
+  // Open saved media blocks without requiring a live Blob upload in this test.
+  const media=['photo','video','animation','audio','document'].map(type=>({...createBlock(type),assetId:crypto.randomUUID(),filename:type+'.bin'}));
+  const fixtureBlocks={version:2,blocks:[{...createBlock('paragraph'),text:['Медиа для проверки ',{type:'spoiler',text:'Секрет'}]},...media]};
+  const fixture={...emptyDocument(),blockDocument:fixtureBlocks,markdown:exportMarkdown(fixtureBlocks)};
+  const fixtureId=crypto.randomUUID();
+  rows.set(fixtureId,{id:fixtureId,revision:1,document:fixture,origin:'manual',updated_at:new Date().toISOString()});
+  await page.goto(process.env.TEST_URL||'http://localhost:3210/dot');
+  await page.getByRole('navigation',{name:'Разделы Workspace'}).getByRole('button',{name:/Посты/}).click();
+  await page.locator('.result-card').filter({hasText:'Медиа для проверки'}).click();
+  const canvas=page.locator('.block-editor');await canvas.waitFor();
+  for(const selector of ['.block-media img','.block-media video','.block-media audio','.block-media .document-attachment'])
+    assert.ok(await canvas.locator(selector).count(),'Нет в редакторе '+selector);
+  await page.getByRole('button',{name:'Вид в Telegram',exact:true}).click();
+  const mediaBubble=page.locator('.post-preview .tg-bubble');await mediaBubble.waitFor();
+  for(const selector of ['figure img','figure video','figure audio','.document-attachment'])
+    assert.ok(await mediaBubble.locator(selector).count(),'Нет в предпросмотре '+selector);
+  await mediaBubble.getByRole('button',{name:'Показать спойлер'}).click();
+  assert.equal(await mediaBubble.getByRole('button',{name:'Показать спойлер'}).count(),0);
+  assert.deepEqual(errors,[]);
   console.log('Каталог, вложенные блоки, Markdown, конфликт, предпросмотр и публикация проверены');
 }catch(e){await page.screenshot({path:'workspace-editor-failure.png',fullPage:true});console.error((await page.locator('body').innerText()).slice(0,3000),errors);throw e;}
 finally{await browser.close();}

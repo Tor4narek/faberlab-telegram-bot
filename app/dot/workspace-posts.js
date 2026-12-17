@@ -580,7 +580,7 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
     <div className="post-editor-grid"><div className="post-writing">
       <div className="post-editor-tools">
         {!editingPublished&&<select aria-label="Применить шаблон" value="" onChange={e=>applyTemplate(e.target.value)}>
-          <option value="">Шаблон ▾</option>{templates.map(t=><option key={t.id} value={t.id}>{t.data.name}</option>)}
+          <option value="">Шаблон</option>{templates.map(t=><option key={t.id} value={t.id}>{t.data.name}</option>)}
         </select>}
         {!editingPublished&&<select aria-label="Версия текста" value={variant} onChange={e=>chooseVariant(e.target.value)}>
           <option value="base">Основной текст</option>

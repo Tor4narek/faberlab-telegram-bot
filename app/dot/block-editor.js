@@ -81,6 +81,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
   const [doc,setDoc]=useState(initial),[active,setActive]=useState(initial.blocks[0]?.id||null);
   const [menu,setMenu]=useState(null),[query,setQuery]=useState(''),[choice,setChoice]=useState(0);
   const [toolMenu,setToolMenu]=useState(null);
+  const [blockSelection,setBlockSelection]=useState(null),[blockMenu,setBlockMenu]=useState(null);
   const menuAnchor=useRef(null),toolAnchor=useRef(null);
   const [floating,setFloating]=useState(null),[message,setMessage]=useState(initial.importError||'');
   const [uploads,setUploads]=useState([]),[drag,setDrag]=useState(null);
@@ -95,7 +96,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
   const controllers=useRef(new Map());
   const mounted=useRef(false);
   const root=useRef(null),search=useRef(null),markdownInput=useRef(null),current=useRef(doc),history=useRef({undo:[],redo:[],last:0,group:''});
-  const focusAfter=useRef(null),fileInput=useRef(null),uploadKind=useRef('media'),activeInput=useRef(null);
+  const focusAfter=useRef(null),handleFocusAfter=useRef(null),fileInput=useRef(null),uploadKind=useRef('media'),activeInput=useRef(null);
   const completedFocus=useRef(null);
   const insideGroup=menu?.position==='inside'&&mediaGroups.includes(locations(doc.blocks).find(x=>x.b.id===menu.id)?.b.type);
   const matches=catalog.filter(x=>(!insideGroup||['photo','video'].includes(x.key))&&x.label.toLowerCase().includes(query.toLowerCase()));
@@ -114,16 +115,31 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     Object.assign(found.b,changes);commit(next,group);
   }
   function undo(redo=false){
+    if(!canEdit)return;
     const h=history.current,from=redo?h.redo:h.undo,to=redo?h.undo:h.redo;
     if(!from.length)return;to.push(copy(current.current));const next=from.pop();
-    current.current=next;setDoc(next);onChange(next);h.group='';setFloating(null);
+    current.current=next;setDoc(next);onChange(next);h.group='';setFloating(null);setBlockSelection(null);setBlockMenu(null);
   }
   useEffect(()=>{
+    if(handleFocusAfter.current){
+      const el=root.current?.querySelector(`[data-block-id="${CSS.escape(handleFocusAfter.current)}"] > .block-handle > .block-drag-handle`);
+      handleFocusAfter.current=null;
+      el?.focus({preventScroll:true});
+    }
     if(!focusAfter.current)return;
     const el=root.current?.querySelector('[data-block-id="'+focusAfter.current+'"] [data-inline-editor], [data-list-item-id="'+focusAfter.current+'"] [data-inline-editor]');
     if(el){el.focus();const range=document.createRange();range.selectNodeContents(el);range.collapse(false);const s=window.getSelection();s.removeAllRanges();s.addRange(range);}
     focusAfter.current=null;
   },[doc]);
+  useEffect(()=>{
+    function clearOutside(e){
+      if(e.target.closest?.('.block-drag-handle, .block-actions-popover'))return;
+      setBlockSelection(null);
+    }
+    document.addEventListener('pointerdown',clearOutside,true);
+    document.addEventListener('focusin',clearOutside,true);
+    return ()=>{document.removeEventListener('pointerdown',clearOutside,true);document.removeEventListener('focusin',clearOutside,true);};
+  },[]);
   useEffect(()=>{if(menu){search.current?.focus();setChoice(0);}},[menu]);
   useEffect(()=>{
     if(!focusedBlock){completedFocus.current=null;return;}
@@ -143,7 +159,8 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     mounted.current=true;
     const uploads=controllers.current;
     return ()=>{mounted.current=false;uploads.forEach(controller=>controller.abort());
-      if(pointerDrag.current?.frame)cancelAnimationFrame(pointerDrag.current.frame);};
+      if(pointerDrag.current?.frame)cancelAnimationFrame(pointerDrag.current.frame);
+      pointerDrag.current?.ghost?.remove();document.body.classList.remove('is-block-dragging');};
   },[]);
   function rememberSelection(){
     const s=window.getSelection();
@@ -201,14 +218,33 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     focusAfter.current=b.id;setActive(b.id);setMenu(null);commit(next);
   }
   function operate(id,action) {
+    if(!canEdit)return;
     const next=copy(current.current),found=locations(next.blocks).find(x=>x.b.id===id);if(!found)return;
     const list=found.siblings;
-    if(action==='delete')list.splice(found.index,1);
+    if(action==='delete'){
+      list.splice(found.index,1);
+      const neighbor=list[Math.min(found.index,list.length-1)]?.id||
+        (locations(next.blocks).find(x=>x.b.id===found.parent)?.b.id)||
+        locations(next.blocks).find(x=>x.b.items?.some(i=>i.id===found.parent))?.b.id;
+      setBlockSelection(null);
+      if(neighbor){setActive(neighbor);handleFocusAfter.current=neighbor;}
+    }
+    else handleFocusAfter.current=id;
     if(action==='copy')list.splice(found.index+1,0,cloneBlock(found.b));
     if(action==='up'&&found.index>0){list.splice(found.index,1);list.splice(found.index-1,0,found.b);}
     if(action==='down'&&found.index<list.length-1){list.splice(found.index,1);list.splice(found.index+1,0,found.b);}
-    if(!next.blocks.length)next.blocks.push(createBlock('paragraph'));
-    commit(next);
+    if(!next.blocks.length){const empty=createBlock('paragraph');next.blocks.push(empty);setActive(empty.id);focusAfter.current=empty.id;}
+    setBlockMenu(null);commit(next);
+  }
+  function selectBlock(id){
+    window.getSelection()?.removeAllRanges();
+    setBlockSelection(id);setFloating(null);
+  }
+  function showBlockMenu(e,id){
+    e.preventDefault();e.stopPropagation();
+    if(!canEdit)return;
+    const anchor=e.currentTarget;
+    anchor.focus({preventScroll:true});selectBlock(id);setBlockMenu({id,anchor});
   }
   function removeEmptyTextBlock(id) {
     if(!canEdit)return;
@@ -277,24 +313,44 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     }
     t.frame=requestAnimationFrame(()=>dragScroll(t));
   }
+  // The lifted preview follows the pointer while the original block keeps its place.
+  function liftBlock(t){
+    const source=root.current?.querySelector(`[data-block-id="${CSS.escape(t.id)}"]`);
+    if(!source)return;
+    const rect=source.getBoundingClientRect(),ghost=source.cloneNode(true);
+    ghost.className='editor-block block-drag-ghost';
+    ghost.removeAttribute('data-block-id');ghost.setAttribute('aria-hidden','true');ghost.inert=true;
+    ghost.querySelectorAll('.block-handle').forEach(el=>el.remove());
+    ghost.querySelectorAll('iframe, video, audio').forEach(el=>{
+      const placeholder=document.createElement('span');placeholder.textContent=el.title||'Медиа';el.replaceWith(placeholder);
+    });
+    ghost.querySelectorAll('[id], [data-block-id], [data-inline-editor]').forEach(el=>{
+      el.removeAttribute('id');el.removeAttribute('data-block-id');el.removeAttribute('data-inline-editor');
+    });
+    t.grab=Math.max(0,Math.min(t.startY-rect.top,Math.min(rect.height,220)));
+    Object.assign(ghost.style,{left:rect.left+'px',width:rect.width+'px',top:(t.y-t.grab)+'px'});
+    document.body.appendChild(ghost);t.ghost=ghost;document.body.classList.add('is-block-dragging');
+  }
   function pointerStart(e,id){
     if(e.button!==0||!canEdit)return;
     e.preventDefault();e.stopPropagation();
     const el=e.currentTarget;
     pointerDrag.current={id,pointerId:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,started:false};
+    setBlockMenu(null);selectBlock(id);
     el.focus({preventScroll:true});el.setPointerCapture(e.pointerId);
   }
   function pointerMove(e){
     const t=pointerDrag.current;if(!t||t.pointerId!==e.pointerId)return;
     t.x=e.clientX;t.y=e.clientY;
     if(!t.started&&Math.hypot(t.x-t.startX,t.y-t.startY)>=5){
-      t.started=true;setDrag(t.id);setFloating(null);dragScroll(t);
+      t.started=true;liftBlock(t);setDrag(t.id);setFloating(null);dragScroll(t);
     }
-    if(t.started){e.preventDefault();showDropTarget(t);}
+    if(t.started){e.preventDefault();if(t.ghost)t.ghost.style.top=(t.y-t.grab)+'px';showDropTarget(t);}
   }
   function pointerEnd(e,cancel=false){
     const t=pointerDrag.current;if(!t||t.pointerId!==e.pointerId)return;
     pointerDrag.current=null;if(t.frame)cancelAnimationFrame(t.frame);
+    t.ghost?.remove();document.body.classList.remove('is-block-dragging');
     if(t.started&&!cancel){
       t.x=e.clientX;t.y=e.clientY;const target=dragPosition(t);
       if(target)moveBlock(t.id,target.id,target.after);
@@ -644,27 +700,26 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
   }
   function renderBlock(b,parent=null) {
     const issues=blockIssues.filter(issue=>issue.blockId===b.id),issueId='publication-errors-'+b.id;
-    const classes=['editor-block',active===b.id&&'selected',drag===b.id&&'dragging',
+    const classes=['editor-block',active===b.id&&!blockSelection&&'selected',blockSelection===b.id&&'block-node-selected',drag===b.id&&'dragging',
       dropTarget?.id===b.id&&(dropTarget.after?'drop-after':'drop-before'),issues.length&&'has-publication-issue'].filter(Boolean).join(' ');
     return <div key={b.id} data-block-id={b.id} className={classes} tabIndex={issues.length?-1:undefined}
       aria-describedby={issues.length?issueId:undefined}
-      onFocus={e=>{e.stopPropagation();setActive(b.id);}}
+      onFocus={e=>{e.stopPropagation();setActive(b.id);if(!e.target.closest('.block-drag-handle'))setBlockSelection(null);}}
       onBlur={e=>{
         if(e.target.closest('[data-block-id]')!==e.currentTarget||e.currentTarget.contains(e.relatedTarget))return;
-        if(menu?.id===b.id||tokenDialog)return;
+        if(menu?.id===b.id||blockMenu?.id===b.id||tokenDialog)return;
         removeEmptyTextBlock(b.id);
       }}>
       <div className="block-handle">
-        <button type="button" title="Перетащить блок или переместить стрелками" aria-label="Перетащить блок"
+        <button type="button" className="block-drag-handle" disabled={!canEdit} title="Выбрать блок, перетащить или открыть меню правой кнопкой" aria-label="Перетащить блок"
+          aria-pressed={blockSelection===b.id} onFocus={()=>selectBlock(b.id)}
+          onClick={()=>selectBlock(b.id)} onContextMenu={e=>showBlockMenu(e,b.id)}
           onPointerDown={e=>pointerStart(e,b.id)} onPointerMove={pointerMove} onPointerUp={e=>pointerEnd(e)}
           onPointerCancel={e=>pointerEnd(e,true)} onLostPointerCapture={e=>pointerEnd(e,true)}
-          onKeyDown={e=>{if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();operate(b.id,e.key==='ArrowUp'?'up':'down');}}}>⠿</button>
-        <details><summary aria-label="Действия с блоком">⋯</summary><div className="block-context">
-          <button onClick={e=>{const d=e.currentTarget.closest('details'),a=d.querySelector('summary');d.open=false;openMenu({id:b.id,position:'before'},a);}}>Добавить выше</button>
-          <button onClick={e=>{const d=e.currentTarget.closest('details'),a=d.querySelector('summary');d.open=false;openMenu({id:b.id,position:'after'},a);}}>Добавить ниже</button>
-          {groupMedia.includes(b.type)&&<button onClick={e=>{e.currentTarget.closest('details').open=false;setMoveDialog({id:b.id});}}>Перенести в группу</button>}
-          {[['up','Вверх'],['down','Вниз'],['copy','Дублировать'],['delete','Удалить']].map(([a,l])=><button key={a} onClick={e=>{e.currentTarget.closest('details').open=false;operate(b.id,a);}}>{l}</button>)}
-        </div></details>
+          onKeyDown={e=>{
+            if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){showBlockMenu(e,b.id);return;}
+            if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();operate(b.id,e.key==='ArrowUp'?'up':'down');}
+          }}><EditorIcon name="grip"/></button>
       </div>
       {issues.length>0&&<ul className="block-issues" id={issueId}>
         {issues.map(({message})=><li key={message}>{message}</li>)}
@@ -674,6 +729,10 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
   }
   return <div className="block-editor" ref={root} onMouseUp={onSelection} onKeyUp={onSelection}
     onKeyDownCapture={e=>{
+      if(blockSelection&&e.target.closest('.block-drag-handle')&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+        if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();e.stopPropagation();operate(blockSelection,'delete');return;}
+        if(e.key==='Escape'){e.preventDefault();setBlockSelection(null);setBlockMenu(null);return;}
+      }
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo(e.shiftKey);}
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();undo(true);}
     }}
@@ -710,6 +769,21 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
       {doc.blocks.map(b=>renderBlock(b))}
       <button type="button" className="block-page-add" onClick={e=>openMenu({id:doc.blocks.at(-1)?.id,position:'after'},e.currentTarget)}>＋ Добавить блок</button>
     </div>
+    {blockMenu&&(()=>{
+      const found=locations(doc.blocks).find(x=>x.b.id===blockMenu.id);
+      if(!found)return null;
+      const add=position=>{setBlockMenu(null);openMenu({id:found.b.id,position},blockMenu.anchor);};
+      return <EditorPopover anchor={blockMenu.anchor} label="Действия с блоком" className="block-actions-popover" onClose={()=>setBlockMenu(null)}>
+        <div className="editor-tool-options">
+          <button type="button" data-autofocus onClick={()=>add('before')}>Добавить выше</button>
+          <button type="button" onClick={()=>add('after')}>Добавить ниже</button>
+          {groupMedia.includes(found.b.type)&&<button type="button" onClick={()=>{setBlockMenu(null);setMoveDialog({id:found.b.id});}}>Перенести в группу</button>}
+          {[['up','Вверх'],['down','Вниз'],['copy','Дублировать'],['delete','Удалить']].map(([a,l])=><button type="button" key={a}
+            disabled={(a==='up'&&found.index===0)||(a==='down'&&found.index===found.siblings.length-1)}
+            onClick={()=>operate(found.b.id,a)}>{l}</button>)}
+        </div>
+      </EditorPopover>;
+    })()}
     {uploads.map(u=><p role="status" key={u.id}>{u.name} · {u.state} {u.failed?
       <button onClick={()=>{setUploads(a=>a.filter(x=>x.id!==u.id));addFiles([u.file],u.where,u.kind);}}>Повторить</button>:
       <button onClick={()=>controllers.current.get(u.id)?.abort()}>Отменить</button>}
