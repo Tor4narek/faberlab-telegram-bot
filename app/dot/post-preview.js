@@ -127,7 +127,7 @@ function Block({block:b}) {
   }
   if (b.type==='list') return <div>{b.items.map((item,i)=><div className="tg-list" key={i}><span>{item.has_checkbox?(item.is_checked?'☑':'☐'):item.value?item.value+'.':'•'}</span><div>{item.blocks.map((x,j)=><Block key={j} block={x}/>)}</div></div>)}</div>;
   if (b.type==='table') return <div className={'tg-table'+(b.is_bordered?' bordered':'')+(b.is_striped?' striped':'')+(b.is_compact?' compact':'')}>
-    <table><tbody>{b.cells.map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j} style={{textAlign:c.align,verticalAlign:c.valign}}>{c.is_header?<strong><Inline value={c.text}/></strong>:<Inline value={c.text}/>}</td>)}</tr>)}</tbody></table>
+    <table><tbody>{b.cells.map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j} colSpan={c.colspan||1} rowSpan={c.rowspan||1} style={{textAlign:c.align,verticalAlign:c.valign}}>{c.is_header?<strong><Inline value={c.text}/></strong>:<Inline value={c.text}/>}</td>)}</tr>)}</tbody></table>
     {b.caption&&<div className="tg-caption"><Inline value={b.caption}/></div>}
   </div>;
   return null;

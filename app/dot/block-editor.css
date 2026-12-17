@@ -131,6 +131,9 @@ body.is-block-dragging, body.is-block-dragging * { cursor: grabbing !important; 
 .block-table-scroll { overflow: auto; max-width: 100%; }
 .block-table table { border-collapse: collapse; min-width: 100%; }
 .block-table td { border: 1px dashed var(--ws-line); min-width: 96px; padding: 7px 9px; vertical-align: top; }
+.block-table td.range-cell { background: color-mix(in srgb, var(--ws-accent) 18%, var(--ws-surface)); }
+.table-range-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 6px 0; color: var(--ws-muted); font-size: 13px; }
+.dot-board .table-range-actions button { width: auto; margin: 0; padding: 5px 9px; }
 .block-table.bordered td { border-style: solid; }
 .block-table.compact td { padding: 3px 6px; }
 .block-table.striped tr:nth-child(even) td, .block-table td.header { background: color-mix(in srgb, var(--ws-muted) 9%, transparent); }

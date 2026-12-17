@@ -332,8 +332,15 @@ try{
   await page.getByRole('button',{name:/Блоки/}).click();await command('Таблица').click();
   await page.getByRole('textbox',{name:'Ячейка 2-2'}).last().fill('Ячейка');
   await page.getByRole('button',{name:'Добавить строку'}).last().click();
+  await page.getByRole('textbox',{name:'Ячейка 1-1'}).last().click();
+  await page.getByRole('textbox',{name:'Ячейка 2-2'}).last().click({modifiers:['Shift']});
+  await page.getByRole('button',{name:'Объединить ячейки'}).last().click();
+  const mergedTable=page.locator('.block-table').last();
+  assert.equal(await mergedTable.locator('td[colspan="2"][rowspan="2"]').count(),1);
   await page.getByRole('button',{name:'Настройки таблицы'}).last().click();
   const tableSettings=page.getByRole('dialog',{name:'Настройки таблицы'});
+  await tableSettings.getByRole('button',{name:'Разделить ячейку'}).click();
+  await page.getByRole('button',{name:'Настройки таблицы'}).last().click();
   await tableSettings.getByLabel('Полосы').check();
   await tableSettings.getByRole('button',{name:'Готово'}).click();
   await page.getByRole('button',{name:/Блоки/}).click();await command('Сворачиваемый блок').click();

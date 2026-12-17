@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createBlock, compileBlocks } from '../lib/post-blocks.mjs';
+import { createBlock, compileBlocks, importMarkdown, exportMarkdown } from '../lib/post-blocks.mjs';
 import { telegramRichBlocks } from '../lib/post-document.mjs';
 import { mapPoint, mapCoordinates, mapTiles } from '../lib/map-viewport.mjs';
+import { tableRects, tableSelection, mergeTableCells, splitTableCell, changeTableLine } from '../lib/table-grid.mjs';
 
 test('Rich buttons and table alignment survive Telegram conversion', () => {
   const buttons = { ...createBlock('buttons'), align: 'center', buttons: [
@@ -31,4 +32,28 @@ test('Map viewport round trips coordinates and wraps tiles across the date line'
   assert.ok(tiles.some(tile => tile.x === 0));
   assert.ok(tiles.every(tile => tile.x >= 0 && tile.x < 4 && tile.y >= 0 && tile.y < 4));
   assert.deepEqual(mapTiles(NaN, 0, 2, 640, 360), []);
+});
+
+test('Merged cells survive editing and compile to Telegram spans', () => {
+  const table=createBlock('table');
+  table.rows[0][0].text='Первый';
+  table.rows[1][1].text='Последний';
+  const merged=mergeTableCells(table.rows,[0,0],[1,1]);
+  assert.equal(merged[0][0].colspan,2);
+  assert.equal(merged[0][0].rowspan,2);
+  assert.equal(tableRects(merged).length,1);
+  assert.equal(tableSelection(merged,[0,0],[1,0]).right,2);
+  const plan=compileBlocks({version:2,blocks:[{...table,rows:merged}]});
+  const document={version:2,blocks:[{...table,rows:merged}]};
+  assert.deepEqual(importMarkdown(exportMarkdown(document)),document);
+  assert.equal(plan.blocks[0].cells[0][0].colspan,2);
+  assert.equal(plan.blocks[0].cells[0][0].rowspan,2);
+  assert.deepEqual(plan.blocks[0].cells[1],[]);
+  const inserted=changeTableLine(merged,'row',1);
+  assert.equal(inserted[0][0].rowspan,3);
+  const deleted=changeTableLine(inserted,'col',0,true);
+  assert.equal(deleted[0][0].rowspan,3);
+  assert.equal(deleted[0][0].colspan,undefined);
+  assert.equal(tableRects(splitTableCell(deleted,0,0)).length,3);
+  assert.throws(()=>tableRects([[{text:'',colspan:2}]]));
 });

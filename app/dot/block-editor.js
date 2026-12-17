@@ -10,6 +10,7 @@ import FilePicker from './file-picker';
 import DocumentAttachment from './document-attachment';
 import { prepareImage, audioInfo, removeBackground, videoAsAnimation, mediaType } from './media-client';
 import { zonedDateTime, localDateTime } from '../../lib/time-zone.mjs';
+import TableBlock from './table-block';
 import { MathPreview, MathBlock, CodeBlock, MapBlock, ButtonsBlock } from './rich-block-controls';
 import 'katex/dist/katex.min.css';
 import './block-editor.css';
@@ -36,50 +37,6 @@ function Field({label,value,onChange,options,type='text',min,max,step}) {
   return <label className="block-field"><span>{label}</span>{options?
     <select value={value??''} onChange={e=>onChange(e.target.value)}>{options.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select>:
     <input type={type} min={min} max={max} step={step} value={value??''} onChange={e=>onChange(type==='number'?Number(e.target.value):e.target.value)}/>}</label>;
-}
-function TableBlock({block:b,change,editToken,caption}) {
-  const [cell,setCell]=useState([0,0]),[settings,setSettings]=useState(null);
-  const row=Math.min(cell[0],b.rows.length-1),col=Math.min(cell[1],b.rows[0].length-1);
-  const mutate=fn=>{const rows=copy(b.rows);fn(rows);change(b.id,{rows});};
-  const move=(a,i,n)=>{if(i+n>=0&&i+n<a.length)a.splice(i+n,0,a.splice(i,1)[0]);};
-  const blank=()=>({text:'',header:false,align:'left'});
-  return <div className={'block-table'+(b.bordered?' bordered':'')+(b.striped?' striped':'')+(b.compact?' compact':'')}>
-    <div className="block-table-body"><div className="block-table-scroll"><table><tbody>{b.rows.map((r,i)=><tr key={i}>
-    {r.map((c,j)=><td key={j} style={{verticalAlign:c.valign||'top'}} className={(c.header?'header ':'')+(row===i&&col===j?'current-cell':'')}><InlineEditor value={c.text} label={'Ячейка '+(i+1)+'-'+(j+1)} align={c.align}
-      onTokenEdit={editToken} onFocus={()=>setCell([i,j])} onChange={v=>mutate(a=>a[i][j].text=v)}/>
-    </td>)}</tr>)}</tbody></table></div>
-      <button type="button" className="table-add-column" aria-label="Добавить столбец" title="Добавить столбец" disabled={b.rows[0].length>=20}
-        onClick={()=>{mutate(a=>a.forEach(r=>r.push(blank())));setCell([row,b.rows[0].length]);}}><EditorIcon name="plus"/></button>
-    </div>
-    <button type="button" className="table-add-row" aria-label="Добавить строку" title="Добавить строку" disabled={b.rows.length>=100}
-      onClick={()=>{mutate(a=>a.push(a[0].map(blank)));setCell([b.rows.length,col]);}}><EditorIcon name="plus"/></button>
-    <div className="block-table-quick">
-      <button type="button" aria-expanded={!!settings} onClick={e=>setSettings(e.currentTarget)}><EditorIcon name="settings"/> Настройки таблицы</button>
-    </div>
-    {settings&&<EditorPopover anchor={settings} onClose={()=>setSettings(null)} label="Настройки таблицы" className="table-settings-popover">
-    <strong>Настройки таблицы</strong>
-    <div className="cell-tools"><button type="button" aria-pressed={!!b.rows[row][col].header} onClick={()=>mutate(a=>a[row][col].header=!a[row][col].header)}>Заголовок</button>
-      <select aria-label="Выравнивание ячейки" value={b.rows[row][col].align||'left'} onChange={e=>mutate(a=>a[row][col].align=e.target.value)}><option value="left">Лево</option><option value="center">Центр</option><option value="right">Право</option></select></div>
-    <label>По вертикали <select aria-label="Вертикальное выравнивание" value={b.rows[row][col].valign||'top'} onChange={e=>mutate(a=>a[row][col].valign=e.target.value)}>
-      <option value="top">Сверху</option><option value="middle">Посередине</option><option value="bottom">Снизу</option></select></label>
-    <small>Выбрана ячейка {row+1}–{col+1}</small>
-    <div className="block-actions">
-      {[-1,1].map(n=><button type="button" key={'ir'+n} disabled={b.rows.length>=100} onClick={()=>{
-        const at=row+(n>0?1:0);mutate(a=>a.splice(at,0,a[0].map(blank)));setCell([at,col]);
-      }}>{n<0?'Строка выше':'Строка ниже'}</button>)}
-      {[-1,1].map(n=><button type="button" key={'ic'+n} disabled={b.rows[0].length>=20} onClick={()=>{
-        const at=col+(n>0?1:0);mutate(a=>a.forEach(r=>r.splice(at,0,blank())));setCell([row,at]);
-      }}>{n<0?'Столбец слева':'Столбец справа'}</button>)}
-      <button disabled={b.rows.length<2} onClick={()=>{mutate(a=>a.splice(row,1));setCell([Math.max(0,row-1),col]);}}>− Строка</button>
-      <button disabled={b.rows[0].length<2} onClick={()=>{mutate(a=>a.forEach(r=>r.splice(col,1)));setCell([row,Math.max(0,col-1)]);}}>− Столбец</button>
-      {[-1,1].map(n=><button key={'r'+n} disabled={row+n<0||row+n>=b.rows.length} onClick={()=>{mutate(a=>move(a,row,n));setCell([row+n,col]);}}>Строка {n<0?'↑':'↓'}</button>)}
-      {[-1,1].map(n=><button key={'c'+n} disabled={col+n<0||col+n>=b.rows[0].length} onClick={()=>{mutate(a=>a.forEach(r=>move(r,col,n)));setCell([row,col+n]);}}>Столбец {n<0?'←':'→'}</button>)}
-    </div>
-    {['bordered','striped','compact'].map((k,i)=><label key={k}><input type="checkbox" checked={!!b[k]} onChange={e=>change(b.id,{[k]:e.target.checked})}/> {['Границы','Полосы','Компактно'][i]}</label>)}
-    <button type="button" onClick={()=>setSettings(null)}>Готово</button>
-    </EditorPopover>}
-    {caption}
-  </div>;
 }
 function MediaBlock({block:b,change,replace,removeBackground,convert,upload,toggleAnimation,caption}) {
   const [editing,setEditing]=useState(false),isVisual=['photo','video','animation'].includes(b.type);
