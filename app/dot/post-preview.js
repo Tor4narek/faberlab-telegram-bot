@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { compileDocument, safeLink, plainBlocks } from '../../lib/post-document.mjs';
 import { mapEmbedUrl } from '../../lib/post-blocks.mjs';
+import DocumentAttachment from './document-attachment';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 
@@ -64,7 +65,9 @@ function Block({block:b}) {
     </SpoilerMedia>{cap}
   </figure>:null;
   if (b.type==='audio')return mediaUrl?<figure>{b.audioCoverId&&<img className="audio-cover-thumb" src={'/api/workspace/v1/media/'+b.audioCoverId} alt="Обложка аудио"/>}<audio controls src={mediaUrl}/>{cap}</figure>:null;
-  if (b.type==='document')return mediaUrl?<figure><a href={mediaUrl} download>▤ Файл</a>{cap}</figure>:null;
+  if (b.type==='document')return mediaUrl?<figure>
+    <DocumentAttachment assetId={b.assetId} filename={b.filename} byteSize={b.byteSize}/>{cap}
+  </figure>:null;
   if (b.type==='heading') return <div className={'tg-heading h'+b.size}><Inline value={b.text}/></div>;
   if (b.type==='paragraph') return <div className="tg-paragraph"><Inline value={b.text}/></div>;
   if (b.type==='pre') return <pre><Inline value={b.text}/></pre>;

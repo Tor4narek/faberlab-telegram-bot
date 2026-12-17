@@ -2,7 +2,8 @@
 const extensions={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif',heic:'image/heic',heif:'image/heif',
   mp4:'video/mp4',mov:'video/quicktime',webm:'video/webm',mp3:'audio/mpeg',m4a:'audio/mp4',wav:'audio/wav',ogg:'audio/ogg',flac:'audio/flac',pdf:'application/pdf',txt:'text/plain'};
 export function mediaType(file){
-  return file.type||extensions[file.name.split('.').at(-1)?.toLowerCase()]||'application/octet-stream';
+  const detected=extensions[file.name.split('.').at(-1)?.toLowerCase()];
+  return file.type&&file.type!=='application/octet-stream'?file.type:detected||'application/octet-stream';
 }
 async function json(url,body,signal){
   const r=await fetch('/api/workspace/v1/'+url,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,signal});
@@ -10,7 +11,7 @@ async function json(url,body,signal){
 }
 let capabilities;
 export async function uploadMedia(file,{signal,onProgress=()=>{},originalId}={}) {
-  const ext=file.name.split('.').at(-1)?.toLowerCase(),mime=file.type||extensions[ext]||'application/octet-stream';
+  const ext=file.name.split('.').at(-1)?.toLowerCase(),mime=mediaType(file);
   if(file.size>2_000_000_000)throw Error('Максимальный размер файла 2 ГБ');
   capabilities||=json('media/capabilities').catch(()=>({directUpload:false}));
   const config=await capabilities;

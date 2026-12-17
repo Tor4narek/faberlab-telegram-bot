@@ -11,3 +11,8 @@
 .dot-board .file-picker button:hover { background: #ffffff16; transform: none; }
 .file-picker-name { min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
 .file-picker input[hidden], .block-editor input[hidden] { display: none !important; }
+.document-attachment {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 8px 10px;
+  color: inherit; border: 1px solid #ffffff25; border-radius: 8px; overflow-wrap: anywhere;
+}
+.document-attachment small { display: block; color: inherit; opacity: .8; }

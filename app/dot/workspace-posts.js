@@ -24,6 +24,8 @@ async function request(path,method='GET',body,headers={}) {
   return data;
 }
 const upload=(file,options)=>uploadMedia(file,options);
+const variantOverride=(document,key)=>document.variants[key]||document.variants[key.split(':')[0]];
+const variantBody=(document,key)=>key==='base'?document:variantOverride(document,key)||document;
 const title=doc=>doc.title||((doc.blockDocument?.blocks||[]).map(b=>plainInline(b.text||b.summary)).find(x=>x.trim())||
   (doc.markdown||'').split('\n').find(x=>x.trim()&&!x.startsWith('<!--'))?.replace(/^[#*\s]+/,'')||'Без названия').slice(0,100);
 function setUrl(id,replace=false) {
@@ -151,11 +153,13 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
   const [canvasView,setCanvasView]=useState('edit');
   const [libraryOpen,setLibraryOpen]=useState(false),[sourceDraft,setSourceDraft]=useState(''),[sourceDirty,setSourceDirty]=useState(false);
   const [editorVersion,setEditorVersion]=useState(0);
-  const sourceState=useRef({dirty:false,text:''});
+  const sourceState=useRef({dirty:false,text:'',variant:'base'});
   const recoveryKey=id=>'faber-workspace-recovery:'+ (id||'new');
   function persistLocal(document=state.current.doc){
     const s=state.current;
-    try{localStorage.setItem(recoveryKey(s.id),JSON.stringify({revision:s.revision,document,source:sourceState.current.dirty?sourceState.current.text:null,at:Date.now()}));}
+    const source=sourceState.current;
+    try{localStorage.setItem(recoveryKey(s.id),JSON.stringify({revision:s.revision,document,source:source.dirty?source.text:null,
+      sourceVariant:source.variant,at:Date.now()}));}
     catch{}
   }
   useEffect(()=>{
@@ -204,7 +208,7 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
   },[]);
   async function save(force=false) {
     if(sourceState.current.dirty){
-      try {setMarkdown(sourceState.current.text);sourceState.current.dirty=false;setSourceDirty(false);}
+      try {setMarkdown(sourceState.current.text,sourceState.current.variant);sourceState.current.dirty=false;setSourceDirty(false);}
       catch(e){setError('Проверьте Markdown. '+e.message);throw e;}
     }
     const s=state.current;
@@ -305,12 +309,15 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
       const {row}=await request('posts','POST',{document:{...s.doc,target,variants:{}},requestKey:crypto.randomUUID()});
       onOpen(row.id);return;
     }
-    field('target',target);setVariant('base');
+    if(mode==='source'&&!applySource())return;
+    field('target',target);
+    setVariant('base');
+    if(mode==='source')loadSource('base');
   }
   function applyTemplate(id) {
     const template=templates.find(t=>t.id===id)?.data;
     if(!template)return;
-    if(state.current.doc.markdown.trim()&&!window.confirm('Заменить текст и оформление выбранным шаблоном?'))return;
+    if((state.current.doc.markdown.trim()||sourceState.current.dirty)&&!window.confirm('Заменить текст и оформление выбранным шаблоном?'))return;
     const labels={title:'Заголовок',paragraphs:'Текст поста',action_label:'Подпись ссылки',action_url:'https://example.com',tool_name:'Название инструмента',
       hashtags:template.hashtags||'',signature:template.signature||''};
     let format=template.format||'{title}\n\n{paragraphs}';
@@ -321,38 +328,56 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
       signature:footer.includes('{signature}')?template.signature||'':'',
       target:template.channel?'telegram:'+template.channel:state.current.doc.target,
       cover:{mode:template.cover==='faber'?'faber':'none'}});
-    setVariant('base');setEditorVersion(k=>k+1);setMode('visual');
+    loadSource('base');
+    setVariant('base');setEditorVersion(k=>k+1);setMode('visual');setCanvasView('edit');
   }
-  const markdown=variant==='base'?doc.markdown:doc.variants[variant]?.markdown??doc.markdown;
+  const activeBody=variantBody(doc,variant),markdown=activeBody.markdown;
+  const publishTarget=doc.target||viewTarget||'base';
+  const publishBody=variantBody(doc,publishTarget);
+  const publishOverride=variantOverride(doc,publishTarget);
+  const draftMatchesTarget=sourceState.current.variant===(publishOverride?(doc.variants[publishTarget]?publishTarget:publishTarget.split(':')[0]):'base');
+  const publicationDisabled=busy||!!pendingDelivery||
+    (!publishBody.markdown.trim()&&doc.cover.mode==='none'&&!(sourceDirty&&draftMatchesTarget&&sourceDraft.trim()));
   const platforms=[...new Set(destinations.map(d=>d.platform))];
   const platformLabels={telegram:'Telegram',threads:'Threads'};
   function chooseVariant(value){
+    if(mode==='source'&&!applySource())return;
     setVariant(value);setPreview(null);
+    if(mode==='source')loadSource(value);
     if(value==='base')return;
     const destination=destinations.find(d=>d.id===value)||destinations.find(d=>d.platform===value);
     if(destination&&doc.target!==destination.id)field('target',destination.id);
   }
-  function setMarkdown(value) {
+  function setMarkdown(value,key) {
     const current=state.current.doc;
     const parsed=importMarkdown(value),next={markdown:exportMarkdown(parsed),blockDocument:parsed};
-    change(variant==='base'?{...current,...next}:{...current,variants:{...current.variants,[variant]:{...current.variants[variant],...next}}});
+    change(key==='base'?{...current,...next}:{...current,variants:{...current.variants,[key]:{...variantOverride(current,key),...next}}});
   }
   function setBlocks(blockDocument) {
     const current=state.current.doc,next={blockDocument,markdown:exportMarkdown(blockDocument)};
-    change(variant==='base'?{...current,...next}:{...current,variants:{...current.variants,[variant]:{...current.variants[variant],...next}}});
+    const stored=variantOverride(current,variant);
+    change(variant==='base'?{...current,...next}:{...current,variants:{...current.variants,[variant]:{...stored,...next}}});
+  }
+  function loadSource(key){
+    const body=variantBody(state.current.doc,key);
+    const text=body.blockDocument?exportMarkdown(body.blockDocument):body.markdown;
+    sourceState.current={dirty:false,text,variant:key};setSourceDraft(text);setSourceDirty(false);
   }
   function enterSource(){
-    const structured=variant==='base'?doc.blockDocument:doc.variants[variant]?.blockDocument;
-    const text=structured?exportMarkdown(structured):markdown;
-    sourceState.current={dirty:false,text};setSourceDraft(text);setSourceDirty(false);setMode('source');setCanvasView('edit');
+    loadSource(variant);setMode('source');setCanvasView('edit');
   }
   function applySource(){
-    try {if(sourceState.current.dirty)setMarkdown(sourceState.current.text);sourceState.current.dirty=false;setSourceDirty(false);setError('');setEditorVersion(k=>k+1);return true;}
+    try {
+      const source=sourceState.current;
+      if(source.dirty){setMarkdown(source.text,source.variant);source.dirty=false;setSourceDirty(false);setEditorVersion(k=>k+1);}
+      setError('');return true;
+    }
     catch(e){setError('Проверьте Markdown. '+e.message);return false;}
   }
-  const footerEnabled=(variant==='base'?doc.includeFooter:doc.variants[variant]?.includeFooter??doc.includeFooter)!==false;
+  const footerEnabled=(activeBody.includeFooter??doc.includeFooter)!==false;
   function insertFooter(){
-    const current=state.current.doc,body=variant==='base'?current:current.variants[variant]||current;
+    if(mode==='source'&&!applySource())return;
+    const current=state.current.doc,body=variantBody(current,variant);
     const parsed=body.blockDocument||importMarkdown(body.markdown);
     const next={version:2,blocks:[...parsed.blocks,{id:crypto.randomUUID(),type:'footer',
       text:importMarkdown([current.hashtags,current.signature].filter(x=>x?.trim()).join('\n\n')).blocks
@@ -361,10 +386,11 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
     setEditorVersion(k=>k+1);
     if(variant==='base')change({...state.current.doc,includeFooter:false});
     else change({...state.current.doc,variants:{...state.current.doc.variants,[variant]:{...state.current.doc.variants[variant],includeFooter:false}}});
+    if(mode==='source')loadSource(variant);
   }
   function showVisual(){
     if(mode==='source'&&!applySource())return;
-    try{if(mode!=='source'&&!doc.blockDocument)importMarkdown(markdown);setError('');setMode('visual');}
+    try{if(mode!=='source'&&!activeBody.blockDocument)importMarkdown(markdown);setError('');setMode('visual');}
     catch(e){setError('Исправьте разметку перед переходом в визуальный режим. '+e.message);}
   }
   async function act(fn){setBusy(true);setError('');try{await fn();}catch(e){setError(e.message);}finally{setBusy(false);}}
@@ -429,16 +455,22 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
     if(!remote)return;
     s.revision=remote.revision;s.saved=JSON.stringify(remote.document);s.conflict=null;
     setConflict(null);setError('');
-    if(useServer){s.doc=remote.document;setDoc(remote.document);setSaveState('Сохранено');}
+    if(useServer){
+      s.doc=remote.document;setDoc(remote.document);setSaveState('Сохранено');setEditorVersion(k=>k+1);
+      loadSource(variant);
+      try {localStorage.removeItem(recoveryKey(s.id));} catch {}
+    }
     else {setSaveState('Изменено');save(true).catch(()=>{});}
   }
   function startOther(){
     if(!otherTarget)return;
+    if(mode==='source'&&!applySource())return;
     const current=state.current.doc;
     change({...current,target:otherTarget,variants:{...current.variants,[otherTarget]:
       current.variants[otherTarget]||{markdown:current.variants[otherTarget.split(':')[0]]?.markdown??current.markdown,
         blockDocument:current.variants[otherTarget.split(':')[0]]?.blockDocument??current.blockDocument,includeFooter:true}}});
     setVariant(otherTarget);setEditingPublished(true);
+    if(mode==='source')loadSource(otherTarget);
   }
   async function resolveDelivery(delivery,sent) {
     const reference=sent?window.prompt('Укажите ссылку или ID публикации',''): '';
@@ -459,14 +491,14 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
       <button type="button" className="editor-head-icon" title={libraryOpen?'Свернуть библиотеку':'Открыть библиотеку'} aria-label="Библиотека постов" aria-expanded={libraryOpen} onClick={()=>setLibraryOpen(!libraryOpen)}><EditorIcon name="panel"/></button>
       <div className="editor-title"><strong>{title(doc)}</strong><small role="status">{saveState||'Новый черновик'}</small></div>
       <div className="post-head-actions desktop-editor-actions">{canManage&&<><button type="button" onClick={onManage}>Доступ</button><button type="button" onClick={onDeliverySettings}>Доставка</button></>}{canPartners&&<button type="button" onClick={onPartners}>Боты</button>}<button type="button" aria-expanded={settingsOpen} aria-controls="post-settings-drawer" onClick={()=>setSettingsOpen(true)}><EditorIcon name="settings"/> Настройки поста</button>
-      {button('Сохранить',()=>save(true))}<button className="primary-action" disabled={busy||!!pendingDelivery||(!doc.markdown.trim()&&doc.cover.mode==='none')} onClick={()=>act(check)}>Публикация</button></div>
+      {button('Сохранить',()=>save(true))}<button className="primary-action" disabled={publicationDisabled} onClick={()=>act(check)}>Публикация</button></div>
       <button type="button" className="mobile-editor-actions editor-head-icon" aria-label="Действия с постом" aria-expanded={!!actionAnchor}
         onClick={e=>setActionAnchor(actionAnchor?null:e.currentTarget)}><EditorIcon name="more"/></button>
       {actionAnchor&&<EditorPopover anchor={actionAnchor} label="Действия с постом" onClose={()=>setActionAnchor(null)}>
         <div className="editor-tool-options">
           <button type="button" onClick={()=>{setActionAnchor(null);setSettingsOpen(true);}}>Настройки поста</button>
           <button type="button" disabled={busy} onClick={()=>{setActionAnchor(null);act(()=>save(true));}}>Сохранить</button>
-          <button type="button" disabled={busy||!!pendingDelivery||(!doc.markdown.trim()&&doc.cover.mode==='none')} onClick={()=>{setActionAnchor(null);act(check);}}>Публикация</button>
+          <button type="button" disabled={publicationDisabled} onClick={()=>{setActionAnchor(null);act(check);}}>Публикация</button>
           {canManage&&<><button type="button" onClick={()=>{setActionAnchor(null);onManage();}}>Доступ</button><button type="button" onClick={()=>{setActionAnchor(null);onDeliverySettings();}}>Доставка</button></>}
           {canPartners&&<button type="button" onClick={()=>{setActionAnchor(null);onPartners();}}>Боты</button>}
         </div>
@@ -477,7 +509,11 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
       <p>Изменения от {new Date(recovery.at).toLocaleString('ru-RU')}.</p>
       <button onClick={()=>{
         const s=state.current;s.doc=recovery.document;setDoc(recovery.document);
-        if(recovery.source!==null){sourceState.current={dirty:true,text:recovery.source};setSourceDraft(recovery.source);setSourceDirty(true);setMode('source');}
+        if(typeof recovery.source==='string'){
+          const recoveredVariant=recovery.sourceVariant||'base';
+          sourceState.current={dirty:true,text:recovery.source,variant:recoveredVariant};
+          setVariant(recoveredVariant);setSourceDraft(recovery.source);setSourceDirty(true);setMode('source');
+        }
         if(recovery.revision!==s.revision&&initialId){setConflict({document:JSON.parse(s.saved),revision:s.revision});s.conflict={document:JSON.parse(s.saved),revision:s.revision};}
         setRecovery(null);setEditorVersion(k=>k+1);setSaveState('Восстановлено');
       }}>Восстановить</button>
@@ -512,7 +548,9 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
       <details><summary>Посмотреть предложение</summary><pre>{suggested.markdown}</pre></details>
       {['accept','keep'].map(a=>button(a==='accept'?'Применить':'Оставить мой текст',async()=>{
         const s=await save(true);const {row}=await request('posts/'+s.id+'/suggestion','POST',{revision:s.revision,accept:a==='accept'});
-        state.current.doc=row.document;state.current.saved=JSON.stringify(row.document);state.current.revision=row.revision;setDoc(row.document);setSuggested(null);
+        state.current.doc=row.document;state.current.saved=JSON.stringify(row.document);state.current.revision=row.revision;
+        setDoc(row.document);setSuggested(null);setEditorVersion(k=>k+1);
+        if(mode==='source')loadSource(variant);
       }))}</div>}
     <div className="post-editor-grid"><div className="post-writing">
       <div className="post-editor-tools">
@@ -531,11 +569,11 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
       {canvasView==='edit'&&<div className="post-canvas">
       {doc.cover.mode!=='none'&&doc.cover.assetId&&!doc.cover.below&&<button type="button" className="canvas-cover" onClick={()=>setSettingsOpen(true)} title="Настроить обложку"><img src={apiRoot+'media/'+doc.cover.assetId} alt="Обложка поста"/><span>Изменить обложку</span></button>}
       {mode==='visual'?<RichEditor key={variant+':'+editorVersion} markdown={markdown}
-        blockDocument={variant==='base'?doc.blockDocument:doc.variants[variant]?.blockDocument||(!doc.variants[variant]?doc.blockDocument:null)}
+        blockDocument={activeBody.blockDocument}
         onChange={setBlocks} upload={upload} workspaceId={destinations.find(d=>d.id===doc.target)?.workspaceId||null}
         canConvert={canManage||canPartners} onSettings={()=>setSettingsOpen(true)}/>:
         <><textarea className="markdown-source" aria-label="Markdown" value={sourceDraft} onChange={e=>{
-          sourceState.current={dirty:true,text:e.target.value};setSourceDraft(e.target.value);setSourceDirty(true);setSaveState('Изменено');persistLocal();
+          sourceState.current={dirty:true,text:e.target.value,variant};setSourceDraft(e.target.value);setSourceDirty(true);setSaveState('Изменено');persistLocal();
           clearTimeout(timer.current);if(!state.current.conflict)timer.current=setTimeout(()=>save().catch(()=>{}),800);
         }}/>{sourceDirty&&<button onClick={applySource}>Применить Markdown</button>}</>}
       {mode==='source'&&footerEnabled&&(doc.hashtags||doc.signature)&&<div className="panel">
@@ -543,7 +581,9 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
         {button('Вставить в текст',async()=>insertFooter())}
       </div>}
       {!editingPublished&&variant!=='base'&&doc.variants[variant]&&button('Использовать основной текст',async()=>{
-        const variants={...doc.variants};delete variants[variant];field('variants',variants);setVariant('base');
+        if(mode==='source'&&!applySource())return;
+        const variants={...state.current.doc.variants};delete variants[variant];field('variants',variants);setVariant('base');
+        if(mode==='source')loadSource('base');
       })}
       {footerEnabled&&(doc.hashtags||doc.signature)&&mode==='visual'&&<div className="canvas-footer"><small>Подпись и хэштеги · <button type="button" onClick={()=>setSettingsOpen(true)}>Настроить</button></small><pre>{[doc.hashtags,doc.signature].filter(Boolean).join('\n\n')}</pre>{button('Вставить в текст',async()=>insertFooter())}</div>}
       {doc.cover.mode!=='none'&&doc.cover.assetId&&doc.cover.below&&<button type="button" className="canvas-cover" onClick={()=>setSettingsOpen(true)}><img src={apiRoot+'media/'+doc.cover.assetId} alt="Обложка поста"/><span>Изменить обложку</span></button>}
@@ -560,7 +600,7 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
         {variant==='base'&&<label className="check"><input type="checkbox" checked={doc.includeFooter!==false}
           onChange={e=>field('includeFooter',e.target.checked)}/>Добавлять подпись и хэштеги</label>}
         {variant!=='base'&&<label className="check"><input type="checkbox" checked={footerEnabled}
-          onChange={e=>field('variants',{...doc.variants,[variant]:{markdown,...doc.variants[variant],includeFooter:e.target.checked}})}/>Добавлять подпись и хэштеги</label>}
+          onChange={e=>field('variants',{...doc.variants,[variant]:{markdown,blockDocument:activeBody.blockDocument,...variantOverride(doc,variant),includeFooter:e.target.checked}})}/>Добавлять подпись и хэштеги</label>}
         {!editingPublished&&<label>Канал<select aria-label="Канал" value={doc.target} onChange={e=>{const target=e.target.value;act(()=>selectTarget(target));}}><option value="">Выберите площадку</option>
           {destinations.map(d=><option key={d.id} value={d.id}>{d.label}</option>)}</select></label>
         }

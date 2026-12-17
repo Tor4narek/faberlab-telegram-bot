@@ -134,9 +134,10 @@ try{
   await page.getByRole('button',{name:'Закрыть панель'}).click();
   await page.getByRole('button',{name:'Вставить в текст'}).click();
   await page.locator('.block-editor [data-inline-editor]').filter({hasText:'Faber Lab'}).last().waitFor();
-  async function selectPhoto(action){
+  async function selectPhoto(action,count=1){
     const chooser=page.waitForEvent('filechooser');await action();
-    await (await chooser).setFiles({name:'sample.png',mimeType:'image/png',buffer:png});
+    const files=Array.from({length:count},(_,i)=>({name:i===0?'sample.png':'sample-'+i+'.png',mimeType:'image/png',buffer:png}));
+    await (await chooser).setFiles(files);
   }
   await page.getByRole('button',{name:/Блоки/}).click();
   await selectPhoto(()=>command('Фото').click());
@@ -144,8 +145,8 @@ try{
   for(const label of ['Галерея','Коллаж','Слайд-шоу']){
     const count=await page.locator('.block-media img').count();
     await page.getByRole('button',{name:/Блоки/}).click();await command(label).click();
-    await selectPhoto(()=>page.getByRole('button',{name:'＋ Медиа'}).last().click());
-    await page.locator('.block-media img').nth(count).waitFor();
+    await selectPhoto(()=>page.getByRole('button',{name:'＋ Медиа'}).last().click(),2);
+    await page.locator('.block-media img').nth(count+1).waitFor();
   }
   const mediaCount=await page.locator('.block-media img').count();
   await page.getByRole('textbox',{name:'Подпись медиа'}).first().fill('Подпись сохраняется');
@@ -160,6 +161,10 @@ try{
   assert.ok(saved,'Block document was not saved');
   const headings=saved.blocks.filter(b=>b.type==='heading').map(b=>b.size);
   for(let size=1;size<=6;size++)assert.ok(headings.includes(size),'H'+size);
+  for(const type of ['gallery','collage','slideshow']){
+    const group=saved.blocks.find(b=>b.type===type);
+    assert.deepEqual(group.children.map(b=>b.filename),['sample.png','sample-1.png'],type);
+  }
   const encoded=JSON.stringify(saved);
   for(const type of ['paragraph','list','blockquote','expandable_blockquote','divider','details','pullquote','table','map','buttons','pre','mathematical_expression','reference','anchor','footer','button','anchor_link','date_time','reference_link','photo','gallery','collage','slideshow'])
     assert.ok(encoded.includes('"type":"'+type+'"'),'Missing '+type);
@@ -203,6 +208,30 @@ try{
   await page.locator('.block-editor').waitFor();
   await page.getByRole('button',{name:'К списку постов'}).click();
   await page.reload();await page.getByRole('heading',{name:'Посты.'}).waitFor();
+  await page.getByRole('button',{name:/Новый пост/}).click();
+  await page.getByRole('button',{name:'Markdown',exact:true}).click();
+  const source=page.getByLabel('Markdown',{exact:true}),variants=page.getByLabel('Версия текста');
+  await source.fill('Текст для всех каналов');
+  await variants.selectOption('telegram');
+  assert.match(await source.inputValue(),/Текст для всех каналов/);
+  await source.fill('Текст для Telegram');
+  await variants.selectOption('telegram:-1001');
+  assert.match(await source.inputValue(),/Текст для Telegram/);
+  await source.fill('Текст для тестового канала');
+  await variants.selectOption('base');
+  assert.match(await source.inputValue(),/Текст для всех каналов/);
+  await page.getByRole('button',{name:'Сохранить',exact:true}).click();
+  await page.getByText('Сохранено',{exact:true}).waitFor();
+  const versioned=[...rows.values()].at(-1).document;
+  assert.match(versioned.markdown,/Текст для всех каналов/);
+  assert.match(versioned.variants.telegram.markdown,/Текст для Telegram/);
+  assert.match(versioned.variants['telegram:-1001'].markdown,/Текст для тестового канала/);
+  await page.getByRole('button',{name:'Визуально',exact:true}).click();
+  await selectPhoto(()=>page.getByRole('toolbar').getByRole('button',{name:'Файл',exact:true}).click());
+  const document=page.locator('.block-editor .document-attachment');
+  await document.waitFor();
+  assert.equal(await document.getAttribute('download'),'sample.png');
+  assert.match(await document.innerText(),/68 Б/);
   console.log('Каталог, вложенные блоки, Markdown, конфликт, предпросмотр и публикация проверены');
 }catch(e){await page.screenshot({path:'workspace-editor-failure.png',fullPage:true});console.error((await page.locator('body').innerText()).slice(0,3000),errors);throw e;}
 finally{await browser.close();}

@@ -33,6 +33,26 @@ test('Nested content compiles to Telegram types and preserves media and formatti
   assert.equal(blocks[3].blocks[0].photo.media,'attach://photo');
   assert.deepEqual(blocks[3].blocks[0].caption.text,{type:'italic',text:'Фото'});
 });
+test('Markdown preserves literal code and ordered children of lists',()=>{
+  const source='# <u>Раздел</u>\n\n`<u>буквально</u>`\n\n- Пункт\n\n  > Цитата\n\n  - Подпункт\n\n  Абзац\n\n[Ссылка][demo]\n\n[demo]: https://example.com/';
+  const doc=importMarkdown(source);
+  assert.deepEqual(doc.blocks[0].text,{type:'underline',text:'Раздел'});
+  assert.deepEqual(doc.blocks[1].text,{type:'code',text:'<u>буквально</u>'});
+  assert.deepEqual(doc.blocks[2].items[0].children.map(b=>b.type),['blockquote','list','paragraph']);
+  assert.equal(doc.blocks[3].text.url,'https://example.com/');
+  assert.deepEqual(importMarkdown(exportMarkdown(doc)),doc);
+  assert.throws(()=>importMarkdown('Вводная.\n\n<img src="invalid">'),/Строка 3/);
+});
+test('Document metadata survives Markdown and stays out of Telegram payloads',()=>{
+  const file={...createBlock('document'),assetId:asset,filename:'Материалы.pdf',byteSize:7200};
+  const doc={version:2,blocks:[file]};
+  assert.deepEqual(importMarkdown(exportMarkdown(doc)),doc);
+  const [block]=compileBlocks(doc).blocks;
+  assert.equal(block.filename,file.filename);
+  assert.equal(block.byteSize,file.byteSize);
+  const [wire]=telegramRichBlocks([block],()=> 'attach://document');
+  assert.deepEqual(wire,{type:'document',document:{type:'document',media:'attach://document'}});
+});
 test('Reject unsafe or malformed documents and report dangling references',()=>{
   assert.throws(()=>importMarkdown('<script>alert(1)</script>'));
   assert.throws(()=>importMarkdown('[bad](javascript:alert(1))'));

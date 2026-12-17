@@ -7,6 +7,7 @@ import MediaToEmoji from './media-to-emoji';
 import EditorPopover from './editor-popover';
 import EditorIcon, { blockIcon } from './editor-icon';
 import FilePicker from './file-picker';
+import DocumentAttachment from './document-attachment';
 import { prepareImage, audioInfo, removeBackground, videoAsAnimation, mediaType } from './media-client';
 import { zonedDateTime, localDateTime } from '../../lib/time-zone.mjs';
 import katex from 'katex';
@@ -14,25 +15,20 @@ import 'katex/dist/katex.min.css';
 import './block-editor.css';
 
 const copy=structuredClone;
+const mediaGroups=['gallery','collage','slideshow'];
+const groupMedia=['photo','video'];
 function locations(blocks,parent=null) {
   const out=[];
   blocks.forEach((b,index)=>{
-    out.push({b,index,parent});
+    out.push({b,index,parent,siblings:blocks});
     if(b.children)out.push(...locations(b.children,b.id));
     if(b.items)b.items.forEach(i=>{if(i.children)out.push(...locations(i.children,i.id));if(i.extra)out.push(...locations(i.extra,i.id));});
   });
   return out;
 }
-function container(blocks,parent) {
-  if(!parent)return blocks;
-  const found=locations(blocks).find(x=>x.b.id===parent)?.b;
-  if(found)return found.children||(found.children=[]);
-  for(const {b} of locations(blocks))if(b.items){const i=b.items.find(x=>x.id===parent);if(i)return i.children||(i.children=[]);}
-  return null;
-}
 function spliceBlock(blocks,id) {
   const x=locations(blocks).find(x=>x.b.id===id);
-  return x?container(blocks,x.parent)?.splice(x.index,1)[0]:null;
+  return x?x.siblings.splice(x.index,1)[0]:null;
 }
 function contains(b,id){return b.id===id||(b.children||[]).some(x=>contains(x,id))||(b.items||[]).some(i=>[...(i.children||[]),...(i.extra||[])].some(x=>contains(x,id)));}
 function Field({label,value,onChange,options,type='text',min,max,step}) {
@@ -91,10 +87,10 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
   const savedRange=useRef(null);
   const tokenElement=useRef(null),touch=useRef(null);
   const controllers=useRef(new Map());
+  const mounted=useRef(false);
   const root=useRef(null),search=useRef(null),markdownInput=useRef(null),current=useRef(doc),history=useRef({undo:[],redo:[],last:0,group:''});
   const focusAfter=useRef(null),fileInput=useRef(null),uploadKind=useRef('media'),activeInput=useRef(null);
-  const groupTypes=['gallery','collage','slideshow'],mediaTypes=['photo','video','animation'];
-  const insideGroup=menu?.position==='inside'&&groupTypes.includes(locations(doc.blocks).find(x=>x.b.id===menu.id)?.b.type);
+  const insideGroup=menu?.position==='inside'&&mediaGroups.includes(locations(doc.blocks).find(x=>x.b.id===menu.id)?.b.type);
   const matches=catalog.filter(x=>(!insideGroup||['photo','video'].includes(x.key))&&x.label.toLowerCase().includes(query.toLowerCase()));
   const canEdit=!disabled&&!initial.importError;
   function commit(next,group='') {
@@ -122,6 +118,11 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     focusAfter.current=null;
   },[doc]);
   useEffect(()=>{if(menu){search.current?.focus();setChoice(0);}},[menu]);
+  useEffect(()=>{
+    mounted.current=true;
+    const uploads=controllers.current;
+    return ()=>{mounted.current=false;uploads.forEach(controller=>controller.abort());};
+  },[]);
   function rememberSelection(){
     const s=window.getSelection();
     const el=(s?.anchorNode?.nodeType===1?s.anchorNode:s?.anchorNode?.parentElement)?.closest('[data-inline-editor]');
@@ -164,19 +165,22 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
       setMenu(null);chooseFile(key,where);return;
     }
     const next=copy(current.current),b=createBlock(key);
-    const found=locations(next.blocks).find(x=>x.b.id===where?.id);
+    const all=locations(next.blocks);
+    const selected=all.find(x=>x.b.id===where?.id);
+    const parentGroup=all.find(x=>x.b.id===selected?.parent&&mediaGroups.includes(x.b.type));
+    const found=parentGroup||selected;
     // Choosing a text style in an empty paragraph converts that paragraph.
     if(found&&found.b.type==='paragraph'&&!plainInline(found.b.text)&&['heading','paragraph','pre','list','blockquote','expandable_blockquote','pullquote'].includes(b.type)){
       b.id=found.b.id;Object.assign(found.b,b);
       for(const k of Object.keys(found.b))if(!(k in b))delete found.b[k];
     }else if(found&&where.position==='inside'&&found.b.children)found.b.children.push(b);
-    else if(found)container(next.blocks,found.parent).splice(found.index+(where.position==='before'?0:1),0,b);
+    else if(found)found.siblings.splice(found.index+(where.position==='before'?0:1),0,b);
     else next.blocks.push(b);
     focusAfter.current=b.id;setActive(b.id);setMenu(null);commit(next);
   }
   function operate(id,action) {
     const next=copy(current.current),found=locations(next.blocks).find(x=>x.b.id===id);if(!found)return;
-    const list=container(next.blocks,found.parent);if(!list)return;
+    const list=found.siblings;
     if(action==='delete')list.splice(found.index,1);
     if(action==='copy')list.splice(found.index+1,0,cloneBlock(found.b));
     if(action==='up'&&found.index>0){list.splice(found.index,1);list.splice(found.index-1,0,found.b);}
@@ -186,14 +190,14 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
   }
   function moveInto(id,groupId){
     const next=copy(current.current),all=locations(next.blocks),from=all.find(x=>x.b.id===id),to=all.find(x=>x.b.id===groupId);
-    if(!from||!to||!mediaTypes.includes(from.b.type)||!groupTypes.includes(to.b.type))return;
+    if(!from||!to||!groupMedia.includes(from.b.type)||!mediaGroups.includes(to.b.type))return;
     const b=spliceBlock(next.blocks,id);to.b.children.push(b);commit(next);setMoveDialog(null);
   }
   function ungroup(id){
     const next=copy(current.current),found=locations(next.blocks).find(x=>x.b.id===id);if(!found)return;
     const children=found.b.children||[],caption=found.b.caption;
     if(plainInline(caption)){const p=createBlock('paragraph');p.text=caption;children.push(p);}
-    container(next.blocks,found.parent).splice(found.index,1,...children);commit(next);
+    found.siblings.splice(found.index,1,...children);commit(next);
   }
   async function importFile(file){
     if(!file)return;
@@ -206,8 +210,11 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     if(!source||source===id)return;
     const next=copy(current.current),all=locations(next.blocks),from=all.find(x=>x.b.id===source),to=all.find(x=>x.b.id===id);
     if(!from||!to||contains(from.b,to.parent)||contains(from.b,id))return;
+    if(!groupMedia.includes(from.b.type)&&all.some(x=>x.b.id===to.parent&&mediaGroups.includes(x.b.type))){
+      setMessage('В медиагруппу можно перемещать фото и видео.');return;
+    }
     const b=spliceBlock(next.blocks,source),dest=locations(next.blocks).find(x=>x.b.id===id);
-    if(!b||!dest)return;container(next.blocks,dest.parent).splice(dest.index+(after?1:0),0,b);
+    if(!b||!dest)return;dest.siblings.splice(dest.index+(after?1:0),0,b);
     setDrag(null);commit(next);
   }
   function dropAt(e,id) {
@@ -233,13 +240,13 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
   }
   function addParagraphAfter(id,text='') {
     const next=copy(current.current),found=locations(next.blocks).find(x=>x.b.id===id);if(!found)return;
-    const b=createBlock('paragraph');b.text=text;container(next.blocks,found.parent).splice(found.index+1,0,b);
+    const b=createBlock('paragraph');b.text=text;found.siblings.splice(found.index+1,0,b);
     focusAfter.current=b.id;setActive(b.id);commit(next);
   }
   function splitBlock(id,before,after){
     const next=copy(current.current),found=locations(next.blocks).find(x=>x.b.id===id);if(!found)return;
     found.b.text=before;const b=createBlock('paragraph');b.text=after;
-    container(next.blocks,found.parent).splice(found.index+1,0,b);focusAfter.current=b.id;setActive(b.id);commit(next);
+    found.siblings.splice(found.index+1,0,b);focusAfter.current=b.id;setActive(b.id);commit(next);
   }
   function pasteMarkdown(b,field,source,before,after){
     let parsed;
@@ -257,14 +264,15 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     if(plainInline(after)){const last=replacement.at(-1);if(last.type==='paragraph')last.text=join(last.text,after);
       else replacement.push({...createBlock('paragraph'),text:after});}
     replacement[0].id=b.id;
-    container(next.blocks,found.parent).splice(found.index,1,...replacement);
+    found.siblings.splice(found.index,1,...replacement);
     focusAfter.current=replacement.at(-1).id;setActive(replacement.at(-1).id);commit(next);return true;
   }
   function splitList(b,i,before,after){
-    if(!plainInline(before)&&!plainInline(after)){
+    const currentItem=b.items[i];
+    if(!plainInline(before)&&!plainInline(after)&&!currentItem.children?.length&&!currentItem.extra?.length){
       const next=copy(current.current),found=locations(next.blocks).find(x=>x.b.id===b.id);if(!found)return;
       if(moveListItem(b.id,b.items[i].id,'outdent'))return;
-      found.b.items.splice(i,1);const p=createBlock('paragraph'),list=container(next.blocks,found.parent);
+      found.b.items.splice(i,1);const p=createBlock('paragraph'),list=found.siblings;
       if(!found.b.items.length)list.splice(found.index,1,p);else list.splice(found.index+1,0,p);
       focusAfter.current=p.id;setActive(p.id);commit(next);return;
     }
@@ -287,9 +295,9 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     }else if(action==='outdent'){
       const outer=all.find(x=>x.b.type==='list'&&x.b.items.some(item=>item.id===found.parent));
       if(!outer)return false;
-      const parentIndex=outer.b.items.findIndex(item=>item.id===found.parent),parent=outer.b.items[parentIndex];
+      const parentIndex=outer.b.items.findIndex(item=>item.id===found.parent);
       outer.b.items.splice(parentIndex+1,0,list.items.splice(i,1)[0]);
-      if(!list.items.length)parent.children=parent.children.filter(x=>x.id!==listId);
+      if(!list.items.length)found.siblings.splice(found.index,1);
       setActive(outer.b.id);
     }else return false;
     focusAfter.current=itemId;commit(next);return true;
@@ -312,32 +320,45 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
   async function addFiles(files,where=activeInput.current||{id:active,position:'after'},kind=uploadKind.current) {
     if(!files?.length)return;
     for(const file of [...files]){
+      if(!mounted.current)return;
+      const placement=where;
       const token=blockId(),controller=new AbortController();controllers.current.set(token,controller);
-      setUploads(old=>[...old,{id:token,name:file.name,state:'Загрузка',file,where,kind}]);
+      setUploads(old=>[...old,{id:token,name:file.name,state:'Загрузка',file,where:placement,kind}]);
       try{
         const mime=mediaType(file),detected=mime==='image/gif'?'animation':mime.startsWith('image/')?'photo':mime.startsWith('video/')?'video':mime.startsWith('audio/')?'audio':'document';
-        if((['photo','video','audio'].includes(kind)&&kind!==detected)||(where.position==='inside'&&!['photo','video'].includes(detected)))
+        if((['photo','video','audio'].includes(kind)&&kind!==detected)||(where.position==='inside'&&!groupMedia.includes(detected)))
           throw Error('Тип файла не подходит для этого блока');
         const options={signal:controller.signal,onProgress:percent=>setUploads(old=>old.map(x=>x.id===token?{...x,state:'Загрузка '+Math.round(percent)+'%'}:x))};
-        const prepared=await prepareImage(file,options),media=await upload(prepared.file,{...options,originalId:prepared.originalId});
+        const prepared=kind==='document'?{file}:await prepareImage(file,options);
+        const media=await upload(prepared.file,{...options,originalId:prepared.originalId});
         const type=kind==='media'?detected:kind;
         let audio=type==='audio'?await audioInfo(file):null;
         if(audio){const {picture,...meta}=audio;audio=meta;
-          if(picture)try{const cover=await upload(picture);audio.coverAssetId=cover.id;}catch{} }
-        const next=copy(current.current),b=createBlock(type);b.assetId=media.id;b.filename=file.name;
+          if(picture)try{const cover=await upload(picture,{signal:controller.signal});audio.coverAssetId=cover.id;}catch{} }
+        controller.signal.throwIfAborted();
+        const next=copy(current.current),b=createBlock(type);
+        const fileData={assetId:media.id,filename:file.name,byteSize:Number(media.size??prepared.file.size)};
+        Object.assign(b,fileData);
         if(prepared.originalId)b.originalAssetId=prepared.originalId;
         if(audio)b.audio=audio;
-        const found=locations(next.blocks).find(x=>x.b.id===where?.id);
+        const all=locations(next.blocks);
+        const selected=all.find(x=>x.b.id===where?.id);
+        const parentGroup=all.find(x=>x.b.id===selected?.parent&&mediaGroups.includes(x.b.type));
+        if(parentGroup&&where.position==='replace'&&!groupMedia.includes(type))throw Error('Для медиагруппы выберите фото или видео');
+        const found=parentGroup&&!groupMedia.includes(type)?parentGroup:selected;
         let insertedId=b.id;
+        if(!found&&['inside','replace'].includes(placement.position))throw Error('Блок, в который загружался файл, удалён');
         if(found&&where.position==='replace'){
           insertedId=found.b.id;
           for(const k of ['originalAssetId','convertedAssetId','audio'])delete found.b[k];
-          Object.assign(found.b,{type,assetId:media.id,filename:file.name});
+          Object.assign(found.b,{type,...fileData});
           if(prepared.originalId)found.b.originalAssetId=prepared.originalId;if(audio)found.b.audio=audio;
         }
         else if(found&&where.position==='inside'&&found.b.children)found.b.children.push(b);
-        else if(found)container(next.blocks,found.parent).splice(found.index+(where.position==='before'?0:1),0,b);else next.blocks.push(b);
-        commit(next);where={id:insertedId,position:'after'};setActive(insertedId);
+        else if(found)found.siblings.splice(found.index+(where.position==='before'?0:1),0,b);else next.blocks.push(b);
+        commit(next);
+        if(placement.position!=='inside')where={id:insertedId,position:'after'};
+        setActive(insertedId);
         setUploads(old=>old.filter(x=>x.id!==token));
       }catch(e){setUploads(old=>old.map(x=>x.id===token?{...x,state:controller.signal.aborted?'Отменено':e.message||'Ошибка загрузки',failed:true}:x));}
       finally{controllers.current.delete(token);}
@@ -408,7 +429,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
           if(!d.anchorLabel.trim())throw Error('Укажите название якоря');
           const next=copy(current.current),anchor={id:blockId(),type:'anchor',label:d.anchorLabel.trim()};anchor.name=anchor.id;
           const found=locations(next.blocks).find(x=>x.b.id===active);
-          if(found)container(next.blocks,found.parent).splice(found.index,0,anchor);else next.blocks.unshift(anchor);
+          if(found)found.siblings.splice(found.index,0,anchor);else next.blocks.unshift(anchor);
           commit(next);target=anchor.name;
         }
         token={type:'anchor_link',text:d.text,anchor_name:target};
@@ -439,7 +460,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
   function transform(key){
     const next=copy(current.current),f=locations(next.blocks).find(x=>x.b.id===active);if(!f)return;
     if(!['paragraph','heading','footer'].includes(f.b.type))return;
-    const b=createBlock(key);b.id=f.b.id;b.text=f.b.text;container(next.blocks,f.parent)[f.index]=b;commit(next);
+    const b=createBlock(key);b.id=f.b.id;b.text=f.b.text;f.siblings[f.index]=b;commit(next);
   }
   function align(value){const f=locations(current.current.blocks).find(x=>x.b.id===active);
     if(f?.b.type==='paragraph')changeBlock(active,{align:value});}
@@ -499,6 +520,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
           if(e.altKey&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();moveListItem(b.id,item.id,e.key==='ArrowUp'?'up':'down');}
         }}/>
         {(item.children||[]).map(x=>renderBlock(x,item.id))}
+        {(item.extra||[]).map(x=>renderBlock(x,item.id))}
       </div>
       <button type="button" title="Удалить пункт" onClick={()=>updateList(b,a=>a.splice(i,1))}>×</button>
       <button type="button" title="Пункт вверх" disabled={i===0} onClick={()=>moveListItem(b.id,item.id,'up')}>↑</button>
@@ -528,7 +550,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
       {b.assetId&&(b.type==='photo'?<img src={'/api/workspace/v1/media/'+b.assetId} alt="Фото"/>:
         b.type==='audio'?<audio controls src={'/api/workspace/v1/media/'+b.assetId}/>:
         ['video','animation'].includes(b.type)?<video controls={b.type==='video'} autoPlay={b.type==='animation'} muted={b.type==='animation'} loop={b.type==='animation'} src={'/api/workspace/v1/media/'+b.assetId}/>:
-        <a href={'/api/workspace/v1/media/'+b.assetId} download>{b.filename||'Скачать файл'}</a>)}
+        <DocumentAttachment assetId={b.assetId} filename={b.filename} byteSize={b.byteSize}/>)}
       <button onClick={()=>chooseFile(b.type==='animation'?'media':b.type,{id:b.id,position:'replace'})}>{b.assetId?'Заменить файл':'Загрузить файл'}</button>
       {['video','animation'].includes(b.type)&&<label><input type="checkbox" checked={b.type==='animation'} onChange={e=>toggleAnimation(b,e.target.checked)}/> Как GIF</label>}
       {b.type==='photo'&&<button onClick={()=>startBackground(b)}>Удалить фон</button>}
@@ -568,7 +590,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
         <details><summary aria-label="Действия с блоком">⋯</summary><div className="block-context">
           <button onClick={e=>{const d=e.currentTarget.closest('details'),a=d.querySelector('summary');d.open=false;openMenu({id:b.id,position:'before'},a);}}>Добавить выше</button>
           <button onClick={e=>{const d=e.currentTarget.closest('details'),a=d.querySelector('summary');d.open=false;openMenu({id:b.id,position:'after'},a);}}>Добавить ниже</button>
-          {mediaTypes.includes(b.type)&&<button onClick={e=>{e.currentTarget.closest('details').open=false;setMoveDialog({id:b.id});}}>Перенести в группу</button>}
+          {groupMedia.includes(b.type)&&<button onClick={e=>{e.currentTarget.closest('details').open=false;setMoveDialog({id:b.id});}}>Перенести в группу</button>}
           {[['up','Вверх'],['down','Вниз'],['copy','Дублировать'],['delete','Удалить']].map(([a,l])=><button key={a} onClick={e=>{e.currentTarget.closest('details').open=false;operate(b.id,a);}}>{l}</button>)}
         </div></details>
       </div>
@@ -626,7 +648,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
       {emojiMedia&&<MediaToEmoji block={emojiMedia} workspaceId={workspaceId} onClose={()=>setEmojiMedia(null)} onInsert={item=>{
         const next=copy(current.current),found=locations(next.blocks).find(x=>x.b.id===emojiMedia.id);
         if(found){const b=createBlock('paragraph');b.text={type:'custom_emoji',custom_emoji_id:item.id,alternative_text:item.text};
-          container(next.blocks,found.parent).splice(found.index+1,0,b);commit(next);setActive(b.id);}
+          found.siblings.splice(found.index+1,0,b);commit(next);setActive(b.id);}
         setEmojiMedia(null);
       }}/>}
       {tokenDialog&&<div className="block-picker-layer"><div className="block-picker" role="dialog" aria-modal="true" aria-label="Вставка"
@@ -655,7 +677,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     <input hidden ref={fileInput} type="file" multiple onChange={e=>{addFiles(e.target.files);e.target.value='';}}/>
     <input hidden ref={markdownInput} type="file" accept=".md,text/markdown" onChange={e=>{importFile(e.target.files[0]);e.target.value='';}}/>
     {moveDialog&&<div className="block-picker-layer"><div className="block-picker" role="dialog" aria-modal="true"><h3>Переместить медиа</h3>
-      {locations(doc.blocks).filter(x=>moveDialog.groupId?mediaTypes.includes(x.b.type)&&x.parent!==moveDialog.groupId:groupTypes.includes(x.b.type)).map(x=>
+      {locations(doc.blocks).filter(x=>moveDialog.groupId?groupMedia.includes(x.b.type)&&x.parent!==moveDialog.groupId:mediaGroups.includes(x.b.type)).map(x=>
         <button key={x.b.id} onClick={()=>moveInto(moveDialog.id||x.b.id,moveDialog.groupId||x.b.id)}>{x.b.filename||x.b.type} · {x.b.id.slice(0,6)}</button>)}
       <button onClick={()=>setMoveDialog(null)}>Закрыть</button></div></div>}
     {menu&&<EditorPopover anchor={menuAnchor.current} onClose={cancelMenu} label="Добавить блок" className="blocks-popover">
