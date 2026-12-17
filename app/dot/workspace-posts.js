@@ -16,6 +16,7 @@ import EditorPopover from './editor-popover';
 import './workspace-posts.css';
 import './workspace-editor-layout.css';
 const RichEditor=dynamic(()=>import('./block-editor'),{ssr:false,loading:()=> <p>Загружаем редактор…</p>});
+const MarkdownEditor=dynamic(()=>import('./post-markdown-source'),{ssr:false,loading:()=> <p>Загружаем Markdown…</p>});
 const apiRoot='/api/workspace/v1/';
 async function request(path,method='GET',body,headers={}) {
   const r=await fetch(apiRoot+path,{method,headers:{...(body&&!(body instanceof FormData)?{'Content-Type':'application/json'}:{}),...headers},
@@ -45,7 +46,7 @@ function currentPost() {
   const url=new URL(location.href);
   return /^\/dot\/posts\/([^/]+)\/?$/.exec(url.pathname)?.[1]||url.searchParams.get('post');
 }
-export default function WorkspacePosts({templates=[],onExit}) {
+export default function WorkspacePosts({templates=[],onExit,themeControl}) {
   const [id,setId]=useState(null),[creating,setCreating]=useState(false),[loaded,setLoaded]=useState(false),[editorKey,setEditorKey]=useState(0);
   const [canManage,setCanManage]=useState(false),[accessOpen,setAccessOpen]=useState(false);
   const [canPartners,setCanPartners]=useState(false),[partnersOpen,setPartnersOpen]=useState(false);
@@ -72,7 +73,7 @@ export default function WorkspacePosts({templates=[],onExit}) {
   },[loaded,id,creating,search,filter]);
   function back(){setId(null);setCreating(false);setEditorKey(k=>k+1);setUrl(null);}
   if(id||creating) return <PostEditor key={editorKey} id={id} destinations={destinations}
-    templates={templates} canManage={canManage} onManage={()=>setAccessOpen(true)} canPartners={canPartners} onPartners={()=>setPartnersOpen(true)}
+    templates={templates} themeControl={themeControl} canManage={canManage} onManage={()=>setAccessOpen(true)} canPartners={canPartners} onPartners={()=>setPartnersOpen(true)}
     accessPanel={<>{accessOpen&&<WorkspaceAccess request={request} onClose={()=>setAccessOpen(false)}/>}
       {partnersOpen&&<WorkspacePartners request={request} destinations={destinations} onClose={()=>setPartnersOpen(false)} onChanged={()=>request('destinations').then(x=>setDestinations(x.rows)).catch(()=>{})}/>}
       {deliverySettings&&<div className="publish-dialog"><section className="panel" role="dialog" aria-modal="true"><button onClick={()=>setDeliverySettings(false)}>Закрыть</button>
@@ -140,7 +141,7 @@ function PostLibrary({active,onOpen,onNew,refresh,onClose}) {
     {next&&<button onClick={async()=>{try{const x=await request('posts?'+new URLSearchParams({search,status:filter,cursor:next}));setRows(a=>[...a,...x.rows]);setNext(x.next);}catch(e){setError(e.message);}}}>Ещё</button>}
   </aside>;
 }
-function PostEditor({id:initialId,destinations,templates,canManage,onManage,canPartners,onPartners,onDeliverySettings,accessPanel,onBack,onCreated,onOpen,onNew}) {
+function PostEditor({id:initialId,destinations,templates,themeControl,canManage,onManage,canPartners,onPartners,onDeliverySettings,accessPanel,onBack,onCreated,onOpen,onNew}) {
   const [doc,setDoc]=useState(emptyDocument),[ready,setReady]=useState(!initialId),[saveState,setSaveState]=useState(''),[error,setError]=useState('');
   const [mode,setMode]=useState('visual'),[variant,setVariant]=useState('base'),[preview,setPreview]=useState(null),[busy,setBusy]=useState(false),[suggested,setSuggested]=useState(null);
   const [published,setPublished]=useState(false),[deliveries,setDeliveries]=useState([]),[editingPublished,setEditingPublished]=useState(false);
@@ -514,12 +515,13 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
     <div className="post-editor-head"><button type="button" className="editor-head-icon" title="К списку постов" aria-label="К списку постов" onClick={()=>act(leave)}><EditorIcon name="back"/></button>
       <button type="button" className="editor-head-icon" title={libraryOpen?'Свернуть библиотеку':'Открыть библиотеку'} aria-label="Библиотека постов" aria-expanded={libraryOpen} onClick={()=>setLibraryOpen(!libraryOpen)}><EditorIcon name="panel"/></button>
       <div className="editor-title"><strong>{title(doc)}</strong><small role="status">{saveState||'Новый черновик'}</small></div>
-      <div className="post-head-actions desktop-editor-actions">{canManage&&<><button type="button" onClick={onManage}>Доступ</button><button type="button" onClick={onDeliverySettings}>Доставка</button></>}{canPartners&&<button type="button" onClick={onPartners}>Боты</button>}<button type="button" aria-expanded={settingsOpen} aria-controls="post-settings-drawer" onClick={()=>setSettingsOpen(true)}><EditorIcon name="settings"/> Настройки поста</button>
+      <div className="post-head-actions desktop-editor-actions">{themeControl}{canManage&&<><button type="button" onClick={onManage}>Доступ</button><button type="button" onClick={onDeliverySettings}>Доставка</button></>}{canPartners&&<button type="button" onClick={onPartners}>Боты</button>}<button type="button" aria-expanded={settingsOpen} aria-controls="post-settings-drawer" onClick={()=>setSettingsOpen(true)}><EditorIcon name="settings"/> Настройки поста</button>
       {button('Сохранить',()=>save(true))}<button className="primary-action" disabled={publicationDisabled} onClick={()=>act(check)}>Публикация</button></div>
       <button type="button" className="mobile-editor-actions editor-head-icon" aria-label="Действия с постом" aria-expanded={!!actionAnchor}
         onClick={e=>setActionAnchor(actionAnchor?null:e.currentTarget)}><EditorIcon name="more"/></button>
       {actionAnchor&&<EditorPopover anchor={actionAnchor} label="Действия с постом" onClose={()=>setActionAnchor(null)}>
         <div className="editor-tool-options">
+          {themeControl}
           <button type="button" onClick={()=>{setActionAnchor(null);setSettingsOpen(true);}}>Настройки поста</button>
           <button type="button" disabled={busy} onClick={()=>{setActionAnchor(null);act(()=>save(true));}}>Сохранить</button>
           <button type="button" disabled={publicationDisabled} onClick={()=>{setActionAnchor(null);act(check);}}>Публикация</button>
@@ -603,8 +605,8 @@ function PostEditor({id:initialId,destinations,templates,canManage,onManage,canP
         onChange={setBlocks} upload={upload} workspaceId={destinations.find(d=>d.id===doc.target)?.workspaceId||null}
         canConvert={canManage||canPartners} onSettings={()=>setSettingsOpen(true)}
         blockIssues={blockIssues} focusedBlock={blockFocus}/>:
-        <><textarea className="markdown-source" aria-label="Markdown" value={sourceDraft} onChange={e=>{
-          sourceState.current={dirty:true,text:e.target.value,variant};setSourceDraft(e.target.value);setSourceDirty(true);setSaveState('Изменено');persistLocal();
+        <><MarkdownEditor key={variant+':'+editorVersion} value={sourceDraft} onChange={text=>{
+          sourceState.current={dirty:true,text,variant};setSourceDraft(text);setSourceDirty(true);setSaveState('Изменено');persistLocal();
           clearTimeout(timer.current);if(!state.current.conflict)timer.current=setTimeout(()=>save().catch(()=>{}),800);
         }}/>{sourceDirty&&<button onClick={applySource}>Применить Markdown</button>}</>}
       {mode==='source'&&footerEnabled&&(doc.hashtags||doc.signature)&&<div className="panel">

@@ -17,6 +17,7 @@
     "prestart": "node scripts/copy-editor-assets.mjs"
   },
   "dependencies": {
+    "@codemirror/view": "^6.44.3",
     "@ffmpeg/core": "^0.12.10",
     "@mdxeditor/editor": "^4.6.4",
     "@sparticuz/chromium": "^147.0.0",

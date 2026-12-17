@@ -11,6 +11,15 @@ const rows=new Map(),errors=[];let conflictNext=false,publishes=0,validatePrevie
 const screenshots=process.env.LAYOUT_SCREENSHOTS;
 if(screenshots)await mkdir(screenshots,{recursive:true});
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII=','base64');
+const markdown=()=>page.getByLabel('Markdown',{exact:true});
+await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+async function readMarkdown(){
+  await markdown().click();await markdown().press('Control+a');await markdown().press('Control+c');
+  return page.evaluate(()=>navigator.clipboard.readText());
+}
+async function fillMarkdown(text){
+  await markdown().click();await markdown().press('Control+a');await page.keyboard.insertText(text);
+}
 page.on('pageerror',e=>errors.push(e.message));
 await page.route('https://www.openstreetmap.org/**',route=>route.fulfill({body:'Карта',contentType:'text/plain'}));
 await page.route('**/api/**',async route=>{
@@ -185,10 +194,14 @@ try{
   await page.getByRole('button',{name:/Блоки/}).click();await command('Сворачиваемый блок').click();
   await page.getByRole('textbox',{name:'Текст',exact:true}).last().fill('Вложенный текст');
   await page.getByRole('button',{name:'Markdown',exact:true}).click();
-  assert.match(await page.getByLabel('Markdown',{exact:true}).inputValue(),/Вложенный текст/);
+  assert.match(await readMarkdown(),/Вложенный текст/);
   await page.getByRole('button',{name:'Сохранить',exact:true}).click();
   await page.getByText('Сохранено',{exact:true}).waitFor();
-  conflictNext=true;await page.getByLabel('Markdown',{exact:true}).fill('**Новая версия**');
+  await fillMarkdown('\x60\x60\x60faber-block\n{');
+  await page.getByRole('button',{name:'Визуально',exact:true}).click();
+  await page.getByText(/Проверьте Markdown/).first().waitFor();
+  await markdown().waitFor();
+  conflictNext=true;await fillMarkdown('**Новая версия**');
   await page.getByRole('button',{name:'Сохранить',exact:true}).click();
   await page.getByText('Пост изменил другой редактор').waitFor();
   await page.getByRole('button',{name:'Сохранить мой текст поверх'}).click();
@@ -230,16 +243,16 @@ try{
   await page.reload();await page.getByRole('heading',{name:'Посты.'}).waitFor();
   await page.getByRole('button',{name:/Новый пост/}).click();
   await page.getByRole('button',{name:'Markdown',exact:true}).click();
-  const source=page.getByLabel('Markdown',{exact:true}),variants=page.getByLabel('Версия текста');
-  await source.fill('Текст для всех каналов');
+  const source=markdown(),variants=page.getByLabel('Версия текста');
+  await fillMarkdown('Текст для всех каналов');
   await variants.selectOption('telegram');
-  assert.match(await source.inputValue(),/Текст для всех каналов/);
-  await source.fill('Текст для Telegram');
+  assert.match(await source.innerText(),/Текст для всех каналов/);
+  await fillMarkdown('Текст для Telegram');
   await variants.selectOption('telegram:-1001');
-  assert.match(await source.inputValue(),/Текст для Telegram/);
-  await source.fill('Текст для тестового канала');
+  assert.match(await readMarkdown(),/Текст для Telegram/);
+  await fillMarkdown('Текст для тестового канала');
   await variants.selectOption('base');
-  assert.match(await source.inputValue(),/Текст для всех каналов/);
+  assert.match(await readMarkdown(),/Текст для всех каналов/);
   await page.getByRole('button',{name:'Сохранить',exact:true}).click();
   await page.getByText('Сохранено',{exact:true}).waitFor();
   const versioned=[...rows.values()].at(-1).document;
@@ -278,6 +291,35 @@ try{
   assert.equal(await review.getByRole('button',{name:'Подтвердить публикацию'}).isEnabled(),true);
   assert.equal(publishes,1);
   assert.deepEqual(errors,[]);
+  const mini=await browser.newPage({viewport:{width:1200,height:850}});
+  await mini.addInitScript(()=>{
+    let callback;
+    const app={colorScheme:'light',ready(){},onEvent(name,fn){if(name==='themeChanged')callback=fn;},offEvent(){},
+      change(scheme){this.colorScheme=scheme;callback?.();}};
+    window.Telegram={WebApp:app};
+  });
+  await mini.route('**/api/**',route=>{
+    const path=new URL(route.request().url()).pathname;
+    return route.fulfill({json:path==='/api/dot/me'?{role:'editor'}:{rows:[],telegramLogin:false}});
+  });
+  await mini.goto((process.env.TEST_URL||'http://localhost:3210/dot')+'#tgWebAppData=test&tgWebAppColorScheme=light');
+  await mini.locator('html[data-workspace-theme="light"]').waitFor();
+  await mini.getByLabel('Тема Workspace').selectOption('dark');
+  await mini.locator('html[data-workspace-theme="dark"]').waitFor();
+  await mini.evaluate(()=>window.Telegram.WebApp.change('dark'));
+  await mini.getByLabel('Тема Workspace').selectOption('auto');
+  await mini.evaluate(()=>window.Telegram.WebApp.change('light'));
+  await mini.locator('html[data-workspace-theme="light"]').waitFor();
+  await mini.getByRole('navigation',{name:'Разделы Workspace'}).getByRole('button',{name:/Посты/}).click();
+  await mini.getByRole('button',{name:/Новый пост/}).click();
+  await mini.locator('.desktop-editor-actions').getByLabel('Тема Workspace').waitFor();
+  await mini.locator('.block-editor [contenteditable="true"]').first().fill('Проверка светлой темы');
+  if(screenshots)await mini.screenshot({path:join(screenshots,'miniapp-light.png')});
+  await mini.setViewportSize({width:390,height:844});
+  await mini.getByRole('button',{name:'Действия с постом'}).click();
+  await mini.getByRole('dialog',{name:'Действия с постом'}).getByLabel('Тема Workspace').selectOption('dark');
+  await mini.locator('html[data-workspace-theme="dark"]').waitFor();
+  await mini.close();
   console.log('Каталог, вложенные блоки, Markdown, конфликт, предпросмотр и публикация проверены');
 }catch(e){await page.screenshot({path:'workspace-editor-failure.png',fullPage:true});console.error((await page.locator('body').innerText()).slice(0,3000),errors);throw e;}
 finally{await browser.close();}

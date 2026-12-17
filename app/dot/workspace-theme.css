@@ -1,0 +1,69 @@
+.workspace-header-actions{display:flex;align-items:center;gap:8px}
+.dot-board .workspace-theme-control{display:flex;align-items:center;gap:6px;margin:0;font-size:12px}
+.dot-board .workspace-theme-control select{width:auto;margin:0;padding:6px 9px;font-size:12px}
+html[data-workspace-theme="light"]{
+  color-scheme:light;
+  --ws-bg:#f3f5ef;--ws-surface:#fff;--ws-raised:#e9ede5;
+  --ws-line:#24301d30;--ws-text:#20261b;--ws-muted:#596454;--ws-accent:#506d00;
+}
+html[data-workspace-theme="light"] body{background:var(--ws-bg)}
+html[data-workspace-theme="light"] .dot-board{
+  color:var(--ws-text);
+  background:radial-gradient(ellipse at 90% 0,#e2efc9,transparent 40%),var(--ws-bg);
+}
+html[data-workspace-theme="light"] .dot-board nav{background:#e8ede2;border-color:var(--ws-line)}
+html[data-workspace-theme="light"] .dot-board nav button,
+html[data-workspace-theme="light"] .dot-board label,
+html[data-workspace-theme="light"] .dot-board small,
+html[data-workspace-theme="light"] .dot-board .section-head p{color:var(--ws-muted)}
+html[data-workspace-theme="light"] .dot-board nav button.active{color:var(--ws-text);background:#dce8c8}
+html[data-workspace-theme="light"] .dot-board button:not(.primary-action):not(.tg-media-spoiler button),
+html[data-workspace-theme="light"] .dot-board input,
+html[data-workspace-theme="light"] .dot-board select,
+html[data-workspace-theme="light"] .dot-board textarea{
+  color:var(--ws-text);border-color:var(--ws-line);
+}
+html[data-workspace-theme="light"] .dot-board input,
+html[data-workspace-theme="light"] .dot-board select,
+html[data-workspace-theme="light"] .dot-board textarea{background:var(--ws-surface)}
+html[data-workspace-theme="light"] .dot-board button:not(.primary-action):hover{background:#dce8c8}
+html[data-workspace-theme="light"] .dot-board .panel,
+html[data-workspace-theme="light"] .dot-board .result-card,
+html[data-workspace-theme="light"] .dot-board .card,
+html[data-workspace-theme="light"] .dot-board .empty-card,
+html[data-workspace-theme="light"] .dot-board form{background:var(--ws-surface);border-color:var(--ws-line)}
+html[data-workspace-theme="light"] .dot-board .workspace-editor-shell,
+html[data-workspace-theme="light"] .dot-board .workspace-editor-shell .post-writing{background:var(--ws-bg)}
+html[data-workspace-theme="light"] .dot-board .workspace-editor-shell .post-editor-head,
+html[data-workspace-theme="light"] .dot-board .workspace-editor-shell .post-editor-tools,
+html[data-workspace-theme="light"] .dot-board .workspace-editor-shell .block-toolbar,
+html[data-workspace-theme="light"] .dot-board .workspace-editor-shell .post-library,
+html[data-workspace-theme="light"] .dot-board .workspace-editor-shell .post-drawer,
+html[data-workspace-theme="light"] .dot-board .workspace-editor-shell .post-drawer-head,
+html[data-workspace-theme="light"] .dot-board .workspace-editor-shell .block-page{
+  background:var(--ws-surface);color:var(--ws-text);border-color:var(--ws-line);
+}
+html[data-workspace-theme="light"] .dot-board .workspace-editor-shell .library-card,
+html[data-workspace-theme="light"] .dot-board .workspace-editor-shell .library-filters button,
+html[data-workspace-theme="light"] .dot-board .workspace-editor-shell .post-library input,
+html[data-workspace-theme="light"] .dot-board .workspace-editor-shell .markdown-source{
+  background:var(--ws-raised);color:var(--ws-text);border-color:var(--ws-line);
+}
+html[data-workspace-theme="light"] .dot-board .workspace-editor-shell .library-entry.active .library-card,
+html[data-workspace-theme="light"] .dot-board .workspace-editor-shell .library-filters .active{
+  background:#dce8c8;color:var(--ws-text);border-color:#819e44;
+}
+html[data-workspace-theme="light"] .editor-popover,
+html[data-workspace-theme="light"] .block-floating,
+html[data-workspace-theme="light"] .block-picker,
+html[data-workspace-theme="light"] .dot-board .block-context{
+  background:var(--ws-raised);color:var(--ws-text);border-color:var(--ws-line);
+}
+html[data-workspace-theme="light"] .editor-popover button:hover,
+html[data-workspace-theme="light"] .editor-popover button.chosen{background:#d5e4bd}
+html[data-workspace-theme="light"] .block-inline a{color:var(--ws-accent)}
+html[data-workspace-theme="light"] .block-container,
+html[data-workspace-theme="light"] .block-table td.header{background:var(--ws-raised)}
+html[data-workspace-theme="light"] .inline-token{background:#dce8c8}
+html[data-workspace-theme="light"] .dot-board .error{color:#a30039}
+html[data-workspace-theme="light"] .dot-board .notice{color:#405800}

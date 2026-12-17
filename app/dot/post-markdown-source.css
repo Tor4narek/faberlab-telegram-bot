@@ -1,0 +1,10 @@
+.workspace-markdown-source{width:min(850px,calc(100% - 32px));margin:16px auto 28px;border:1px solid var(--ws-line);border-radius:var(--ws-radius);overflow:hidden}
+.workspace-markdown-source .mdxeditor,
+.workspace-markdown-source .cm-editor,
+.workspace-markdown-source .cm-gutters{background:var(--ws-surface);color:var(--ws-text)}
+.workspace-markdown-source .cm-editor{min-height:360px;font:14px/1.6 ui-monospace,Consolas,monospace}
+.workspace-markdown-source .cm-content{padding:18px 0;caret-color:var(--ws-text)}
+.workspace-markdown-source .cm-gutters{color:var(--ws-muted);border-color:var(--ws-line)}
+.workspace-markdown-source .cm-activeLine,.workspace-markdown-source .cm-activeLineGutter{background:#80965a18}
+.workspace-markdown-source .cm-scroller{overflow:visible}
+html:not([data-workspace-theme="light"]) .workspace-markdown-source .cm-content span{color:var(--ws-text)!important}
