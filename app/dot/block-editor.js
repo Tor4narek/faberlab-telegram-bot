@@ -111,6 +111,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
   const [doc,setDoc]=useState(initial),[active,setActive]=useState(initial.blocks[0]?.id||null);
   const [menu,setMenu]=useState(null),[query,setQuery]=useState(''),[choice,setChoice]=useState(0);
   const [toolMenu,setToolMenu]=useState(null);
+  const [contextMenu,setContextMenu]=useState(null);
   const [blockSelection,setBlockSelection]=useState(null),[blockMenu,setBlockMenu]=useState(null);
   const menuAnchor=useRef(null),toolAnchor=useRef(null);
   const [floating,setFloating]=useState(null),[message,setMessage]=useState(initial.importError||'');
@@ -205,7 +206,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     const s=window.getSelection(),r=savedRange.current;
     if(r&&root.current?.contains(r.startContainer)){
       const el=(r.startContainer.nodeType===1?r.startContainer:r.startContainer.parentElement)?.closest('[data-inline-editor]');
-      if(el?.contains(r.endContainer)&&el.closest('[data-block-id]')?.dataset.blockId===active){
+      if(el?.contains(r.endContainer)){
         el.focus();s.removeAllRanges();s.addRange(r);return true;
       }
     }
@@ -682,14 +683,55 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
   }
   function align(value){const f=locations(current.current.blocks).find(x=>x.b.id===active);
     if(f?.b.type==='paragraph')changeBlock(active,{align:value});}
+  const formats=[['bold','B','B'],['italic','I','I'],['underline','U','U'],['strikeThrough','S','S'],['code','‹›',''],['link','↗','K'],['spoiler','◉','']];
+  const formatLabels={bold:'Полужирный',italic:'Курсив',underline:'Подчёркнутый',strikeThrough:'Зачёркнутый',code:'Код',link:'Ссылка',spoiler:'Спойлер'};
+  const shortcuts={bold:'Ctrl+B',italic:'Ctrl+I',underline:'Ctrl+U',strikeThrough:'Ctrl+Shift+X',code:'Ctrl+E',link:'Ctrl+K'};
   function onSelection(){
     const s=window.getSelection();
-    if(!s||s.isCollapsed||!s.rangeCount||!root.current?.contains(s.anchorNode)){setFloating(null);return;}
-    const r=s.getRangeAt(0).getBoundingClientRect();setFloating({top:Math.max(4,r.top-44),left:Math.max(4,Math.min(window.innerWidth-300,r.left))});
+    const node=s?.anchorNode?.nodeType===1?s.anchorNode:s?.anchorNode?.parentElement;
+    const editor=node?.closest('[data-inline-editor]');
+    if(!canEdit||!s||s.isCollapsed||!s.rangeCount||!editor||!root.current?.contains(editor)||!editor.contains(s.focusNode)||menu||toolMenu||contextMenu||tokenDialog){
+      setFloating(null);return;
+    }
+    rememberSelection();
+    const r=s.getRangeAt(0).getBoundingClientRect();
+    const width=Math.min(300,window.innerWidth-24);
+    setFloating({top:r.top>=52?r.top-44:Math.min(window.innerHeight-44,r.bottom+8),left:Math.max(12,Math.min(window.innerWidth-width-12,r.left))});
   }
-  const formats=[['bold','Ж'],['italic','К'],['underline','Ч'],['strikeThrough','З'],['code','‹›'],['link','↗'],['spoiler','Спойлер']];
-  const formatLabels={bold:'Полужирный',italic:'Курсив',underline:'Подчёркнутый',strikeThrough:'Зачёркнутый',code:'Код',link:'Ссылка',spoiler:'Спойлер'};
-  const formatButtons=(expanded=false)=>formats.map(([cmd,label])=><button type="button" key={cmd} title={formatLabels[cmd]} aria-label={formatLabels[cmd]}
+  useEffect(()=>{
+    document.addEventListener('selectionchange',onSelection);
+    window.addEventListener('scroll',onSelection,true);
+    window.addEventListener('resize',onSelection);
+    return ()=>{document.removeEventListener('selectionchange',onSelection);window.removeEventListener('scroll',onSelection,true);window.removeEventListener('resize',onSelection);};
+  });
+  function contextAt(e){
+    if(!canEdit||!e.target.closest('[data-inline-editor], .block-drag-handle'))return;
+    e.preventDefault();e.stopPropagation();
+    rememberSelection();
+    const block=e.target.closest('[data-block-id]');
+    const id=block?.dataset.blockId;
+    if(id)setActive(id);
+    const anchor={getBoundingClientRect:()=>({left:e.clientX,right:e.clientX,top:e.clientY,bottom:e.clientY,width:0,height:0})};
+    setMenu(null);setToolMenu(null);setFloating(null);setContextMenu({anchor,id});
+  }
+  function contextAction(action){
+    setContextMenu(null);
+    if(action==='undo'||action==='redo'){undo(action==='redo');return;}
+    if(action==='delete'&&contextMenu?.id){operate(contextMenu.id,'delete');return;}
+    if(action==='duplicate'&&contextMenu?.id){operate(contextMenu.id,'copy');return;}
+    if(!restoreSelection())return;
+    if(action==='cut'||action==='copy'||action==='paste'||action==='pasteText'){
+      if(action==='paste'||action==='pasteText'){
+        navigator.clipboard?.readText().then(text=>{if(restoreSelection())document.execCommand('insertText',false,text);})
+          .catch(()=>setMessage('Для вставки используйте Ctrl+V.'));
+      }else if(!document.execCommand(action))setMessage('Используйте '+(action==='cut'?'Ctrl+X':'Ctrl+C')+'.');
+    }else if(action==='selectAll'){
+      const sel=window.getSelection(),el=(sel.anchorNode?.nodeType===1?sel.anchorNode:sel.anchorNode?.parentElement)?.closest('[data-inline-editor]');
+      if(el){const r=document.createRange();r.selectNodeContents(el);sel.removeAllRanges();sel.addRange(r);}
+    }else format(action);
+  }
+  const formatButtons=(expanded=false)=>formats.map(([cmd,label])=><button type="button" key={cmd}
+    title={formatLabels[cmd]+(shortcuts[cmd]?' · '+shortcuts[cmd]:'')} aria-label={formatLabels[cmd]}
     onMouseDown={e=>e.preventDefault()} onClick={()=>{setToolMenu(null);format(cmd);}}>{expanded?formatLabels[cmd]:label}</button>);
   function editable(b,field='text',label='Текст',className='') {
     return <InlineEditor value={b[field]??''} label={label} className={className} align={b.align}
@@ -805,11 +847,17 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
       {renderBody(b,inMediaGroup)}
     </div>;
   }
-  return <div className="block-editor" ref={root} onMouseUp={onSelection} onKeyUp={onSelection}
+  return <div className="block-editor" ref={root} onContextMenu={contextAt} onMouseUp={onSelection} onKeyUp={onSelection}
     onKeyDownCapture={e=>{
       if(blockSelection&&e.target.closest('.block-drag-handle')&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
         if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();e.stopPropagation();operate(blockSelection,'delete');return;}
         if(e.key==='Escape'){e.preventDefault();setBlockSelection(null);setBlockMenu(null);return;}
+      }
+      if(e.key==='Escape'){setFloating(null);setContextMenu(null);return;}
+      if(canEdit&&e.target.closest('[data-inline-editor]')&&(e.ctrlKey||e.metaKey)){
+        const key=e.key.toLowerCase();
+        const cmd=({b:'bold',i:'italic',u:'underline',k:'link',e:'code'})[key]||(e.shiftKey&&key==='x'?'strikeThrough':null);
+        if(cmd&&!e.altKey){e.preventDefault();rememberSelection();format(cmd);return;}
       }
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo(e.shiftKey);}
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();undo(true);}
@@ -849,7 +897,16 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
             <button type="button" key={k} onClick={()=>{setToolMenu(null);openToken(k);}}>{l}</button>)}
         </>}</div>
     </EditorPopover>}
-    {floating&&<div className="block-floating" style={floating} onMouseDown={e=>e.preventDefault()}>{formatButtons()}</div>}
+    {contextMenu&&<EditorPopover anchor={contextMenu.anchor} label="Контекстное меню" className="editor-context-menu" onClose={()=>setContextMenu(null)}>
+      <div className="editor-context-items" onMouseDown={e=>e.preventDefault()}>
+        {[[ 'cut','Вырезать','Ctrl+X'],['copy','Копировать','Ctrl+C'],['paste','Вставить','Ctrl+V'],['pasteText','Вставить как текст',''],['selectAll','Выделить текст','Ctrl+A']].map(([a,l,k])=><button type="button" key={a} onClick={()=>contextAction(a)}><span>{l}</span><kbd>{k}</kbd></button>)}
+        <hr/>
+        {formats.map(([a])=><button type="button" key={a} onClick={()=>contextAction(a)}><span>{formatLabels[a]}</span><kbd>{shortcuts[a]||''}</kbd></button>)}
+        <hr/>
+        {[['undo','Отменить','Ctrl+Z'],['redo','Повторить','Ctrl+Y'],['duplicate','Дублировать блок',''],['delete','Удалить блок','']].map(([a,l,k])=><button type="button" key={a} onClick={()=>contextAction(a)}><span>{l}</span><kbd>{k}</kbd></button>)}
+      </div>
+    </EditorPopover>}
+    {floating&&<div className="block-floating" role="toolbar" aria-label="Форматирование выделения" style={floating} onMouseDown={e=>e.preventDefault()}>{formatButtons()}</div>}
     {message&&<p role="alert">{message} · Перейдите в Markdown для исправления.</p>}
     <div className="block-page">
       {doc.blocks.map(b=>{

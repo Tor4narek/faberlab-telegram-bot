@@ -13,6 +13,9 @@ const destinations=[{id:'telegram:-1001',label:'Тест',platform:'telegram'}];
 const screenshots=process.env.LAYOUT_SCREENSHOTS;
 if(screenshots)await mkdir(screenshots,{recursive:true});
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII=','base64');
+const videoIds=new Set();
+// Use a decodable video for preview tests; an image response triggers the media error fallback.
+const videoBytes=Buffer.from('GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAIKEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEcTbuMU6uEHFO7a1OsggH07AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjEuMS4xMDBXQYxMYXZmNjEuMS4xMDBEiYhAcsAAAAAAABZUrmvBrgEAAAAAAAA414EBc8WIRkJyt/a9HvmcgQAitZyDdW5kiIEAhoVWX1ZQOYOBASPjg4QF9eEA4ImwgSC6gSCagQISVMNn/nNzn2PAgGfImUWjh0VOQ09ERVJEh4xMYXZmNjEuMS4xMDBzc9ljwItjxYhGQnK39r0e+WfIpEWjh0VOQ09ERVJEh5dMYXZjNjEuMy4xMDAgbGlidnB4LXZwOWfIoUWjiERVUkFUSU9ORIeTMDA6MDA6MDAuMzAwMDAwMDAwAB9DtnXQ54EAo6GBAACAgkmDQgAB8AH2ADgkHBhKAAAwYAAAEN///VkVgACjk4EAZACGAECSnABQAAADIAAAQ0Cjk4EAyACGAECSnABO4AADIAAAQ0AcU7trkbuPs4EAt4r3gQHxggGf8IED','base64');
 const markdown=()=>page.getByLabel('Markdown',{exact:true});
 await page.context().grantPermissions(['clipboard-read','clipboard-write']);
 async function readMarkdown(){
@@ -41,6 +44,7 @@ await page.route('**/api/**',async route=>{
   if(path.endsWith('/publication-settings'))return reply({testChannel:'',testedAt:null,richEnabled:false});
   if(path.endsWith('/media/capabilities'))return reply({directUpload:false});
   if(path.endsWith('/media')&&req.method()==='POST')return reply({id:crypto.randomUUID()},201);
+  if(videoIds.has(path.split('/').at(-1))&&req.method()==='GET')return route.fulfill({body:videoBytes,contentType:'video/webm'});
   if(/\/media\/[\da-f-]+$/.test(path)&&req.method()==='GET')return route.fulfill({body:png,contentType:'image/png'});
   if(path.endsWith('/emoji'))return reply({rows:[],canManage:false});
   if(path.endsWith('/posts')&&req.method()==='GET')return reply({rows:[...rows.values()],next:null});
@@ -110,6 +114,18 @@ try{
     }
   }
   await page.setViewportSize({width:1600,height:1000});
+  await editor.fill('Проверка форматирования');
+  await editor.press('Control+a');
+  await page.getByRole('toolbar',{name:'Форматирование выделения'}).waitFor();
+  await editor.press('Control+b');
+  await page.locator('.block-editor b, .block-editor strong, .block-editor [style*="font-weight"]').filter({hasText:'Проверка форматирования'}).waitFor();
+  await editor.click({button:'right'});
+  const context=page.getByRole('dialog',{name:'Контекстное меню'});
+  await context.waitFor();
+  const contextBox=await context.boundingBox();
+  assert.ok(contextBox&&contextBox.x>=0&&contextBox.y>=0&&contextBox.x+contextBox.width<=1601&&contextBox.y+contextBox.height<=1001,'Контекстное меню вне экрана');
+  await page.keyboard.press('Escape');
+  await context.waitFor({state:'hidden'});
   await editor.fill('Тестовый пост');await editor.press('Control+a');
   await page.getByRole('button',{name:'Формат',exact:true}).click();
   await page.getByRole('dialog',{name:'Формат текста'}).getByRole('button',{name:'Ссылка'}).click();
@@ -509,6 +525,7 @@ try{
   await mini.close();
   // Open saved media blocks without requiring a live Blob upload in this test.
   const media=['photo','video','animation','audio','document'].map(type=>({...createBlock(type),assetId:crypto.randomUUID(),filename:type+'.bin'}));
+  videoIds.add(media.find(b=>b.type==='video').assetId);
   const fixtureBlocks={version:2,blocks:[{...createBlock('paragraph'),text:['Медиа для проверки ',{type:'spoiler',text:'Секрет'}]},...media]};
   const fixture={...emptyDocument(),blockDocument:fixtureBlocks,markdown:exportMarkdown(fixtureBlocks)};
   const fixtureId=crypto.randomUUID();

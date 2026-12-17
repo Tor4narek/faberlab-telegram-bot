@@ -285,3 +285,47 @@ body.is-block-dragging, body.is-block-dragging * { cursor: grabbing !important; 
 @media (hover: none) {
   .dot-board .block-media-settings, .block-group-actions, .block-table-quick { opacity: 1; }
 }
+
+
+/* Shared editor rhythm and controls */
+.block-editor {
+  --ed-space-1: 4px;
+  --ed-space-2: 8px;
+  --ed-space-3: 12px;
+  --ed-space-4: 16px;
+  --ed-control-height: 36px;
+  --ed-text-size: 15px;
+}
+.dot-board .block-toolbar select,
+.workspace-editor-shell .post-editor-tools select {
+  appearance: none;
+  padding-inline: 12px 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a4a9a1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 16px;
+}
+.block-toolbar { gap: var(--ed-space-1); padding: var(--ed-space-2) var(--ed-space-4); align-items: center; }
+.dot-board .block-toolbar button, .dot-board .block-toolbar select { min-height: var(--ed-control-height); }
+.dot-board .block-toolbar .editor-icon-button { width: var(--ed-control-height); }
+.block-page { font-size: var(--ed-text-size); }
+.editor-block { margin-block: 4px; padding-block: 4px; }
+.block-inline { line-height: 1.55; }
+.block-h1, .block-h2, .block-h3, .block-h4, .block-h5, .block-h6 { line-height: 1.3; }
+.block-handle { padding-right: 8px; }
+.block-floating {
+  align-items: center; gap: 2px; padding: 4px; max-width: calc(100vw - 24px);
+  border-radius: var(--ws-control); background: var(--ws-raised);
+}
+.dot-board .block-floating button { width: 34px; min-height: 32px; padding: 4px; font-size: 15px; }
+.editor-context-menu { padding: 6px; }
+.editor-context-items { display: grid; gap: 2px; }
+.editor-context-items button {
+  justify-content: space-between; gap: 12px; min-height: 32px;
+  padding: 6px 10px; font-size: 13px; line-height: 1.35;
+}
+.editor-context-items kbd { color: var(--ws-muted); font: inherit; font-size: 11px; white-space: nowrap; }
+.editor-context-items hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--ws-line); }
+@media (prefers-reduced-motion: reduce) {
+  .block-editor *, .editor-popover * { transition-duration: 0s !important; animation-duration: 0s !important; }
+}
