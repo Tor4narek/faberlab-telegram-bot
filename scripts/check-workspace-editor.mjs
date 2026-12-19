@@ -31,6 +31,7 @@ await page.route('https://www.openstreetmap.org/**',route=>route.fulfill({body:'
 await page.route('https://tile.openstreetmap.org/**',route=>route.fulfill({body:png,contentType:'image/png'}));
 await page.route('**/api/**',async route=>{
   const req=route.request(),path=new URL(req.url()).pathname,reply=(json,status=200)=>route.fulfill({json,status});
+  if(path==='/api/workspace/leads')return reply({today:'2026-12-15',rows:[],currentOwner:'Редактор'});
   if(path==='/api/dot/me')return reply({role:'editor'});
   if(path==='/api/dot/tasks'&&req.method()==='POST'){
     taskInput=req.postDataJSON();return reply({id:crypto.randomUUID()});
@@ -105,7 +106,7 @@ try{
   const navigation=page.getByRole('navigation',{name:'Разделы Workspace'});
   for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
     await page.setViewportSize(viewport);
-    for(const [menu,heading] of [['Канбан','В работе.'],['Компании','Компании.'],['Настройки','Настройки.']]){
+    for(const [menu,heading] of [['Канбан','В работе.'],['Лиды','Лиды.'],['Настройки','Настройки.']]){
       await navigation.getByRole('button',{name:new RegExp(menu)}).click();
       await page.getByRole('heading',{name:heading,exact:true}).waitFor();
       const bounds=await page.evaluate(()=>({width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth}));

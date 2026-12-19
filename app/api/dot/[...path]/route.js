@@ -1,4 +1,5 @@
 import { getPool } from '../../../../lib/db.mjs';
+import { LeadError } from '../../../../lib/leads.mjs';
 import { DotError, sessionFor, readSession, createTask, taskById, claimTask, workAction, submitTask, notifyReview, saveReview, reviewAction, prepareCover, deliver, formatted, resolveDelivery, resultExample } from '../../../../lib/dot.mjs';
 import { tg } from '../../../../lib/telegram.mjs';
 import { mailConfig, saveMail, mailTransport, saveThreads } from '../../../../lib/connections.mjs';
@@ -12,6 +13,10 @@ import { requestPostCover } from '../../../../lib/workspace-cover.mjs';
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 const response = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
+function forDot(row,role){
+  if(role!=='dot'||!['leads','email'].includes(row.snapshot?.process))return row;
+  return {...row,result:null,lead_report:null,history:[],settings:{},external_id:null,delivery:null};
+}
 async function handle(req, context) {
   try {
     const { path } = await context.params;
@@ -61,9 +66,9 @@ async function handle(req, context) {
     if (resource === 'tasks') {
       if (!id && req.method === 'GET') {
         const rows = (await db.query("SELECT t.*,CASE WHEN status='working' AND lease_until<now() THEN 'new' WHEN status='sending' AND updated_at<now()-interval '5 minutes' THEN 'unknown' ELSE status END AS status FROM dot_tasks t ORDER BY created_at DESC LIMIT 200")).rows;
-        return response({ rows });
+        return response({ rows:rows.map(row=>forDot(row,role)) });
       }
-      if (!id && req.method === 'POST' && role === 'editor') return response({ id: await createTask(db, body.template_id, body.inputs) });
+      if (!id && req.method === 'POST' && role === 'editor') return response({ id: await createTask(db, body.template_id, body.inputs,body.kind) });
       if (id && req.method === 'GET') {
         const row = await taskById(db, id);
         if(action==='screenshot') {
@@ -78,7 +83,7 @@ async function handle(req, context) {
           return new Response(image,{headers:{'Content-Type':image[0] === 255 ? 'image/jpeg' : 'image/png','Cache-Control':'no-store'}});
         }
         const screenshot=(await db.query('SELECT filename FROM dot_screenshots WHERE task_id=$1 AND attempt=$2',[id,row.attempt])).rows[0];
-        return response({ row, screenshot:screenshot??null,example: resultExample(row.snapshot) });
+        return response({ row:forDot(row,role), screenshot:screenshot??null,example: resultExample(row.snapshot) });
       }
       if (id && req.method === 'POST') {
         if(role==='dot'&&action==='screenshot') {
@@ -136,7 +141,7 @@ async function handle(req, context) {
     }
     return response({ error: 'Действие недоступно' }, 403);
   } catch (error) {
-    return response({ error: error instanceof DotError ? error.message : 'Ошибка обработки запроса' }, error.status || 400);
+    return response({ error: error instanceof DotError||error instanceof LeadError ? error.message : 'Ошибка обработки запроса' }, error.status || 400);
   }
 }
 export { handle as GET, handle as POST };

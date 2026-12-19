@@ -11,6 +11,7 @@
     "dot:init": "node --env-file=.env.local scripts/init-dot.mjs",
     "db:check": "node --env-file=.env.local scripts/check-db.mjs",
     "workspace:init": "node --env-file=.env.local scripts/init-workspace.mjs",
+    "leads:init": "node --env-file=.env.local scripts/init-leads.mjs",
     "workspace:ui-test": "node scripts/check-workspace-editor.mjs",
     "check:function-traces": "node scripts/check-function-traces.mjs",
     "predev": "node scripts/copy-editor-assets.mjs",

@@ -15,6 +15,7 @@ test('Dot tasks support direct creation, claims, revisions and one publication',
   process.env.TELEGRAM_BOT_TOKEN = 'test';
   try {
     await engine.exec(await readFile(new URL('../db/dot.sql', import.meta.url), 'utf8'));
+    await engine.exec(await readFile(new URL('../db/workspace-leads.sql', import.meta.url), 'utf8'));
     await initializeDot(db);
     const id = await createTask(db, null, {additional_prompt:'Найди инструмент для магазина'});
     const claim = await claimTask(db, id, 'dot');
