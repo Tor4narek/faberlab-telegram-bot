@@ -1,5 +1,5 @@
 import { getPool } from '../../../../lib/db.mjs';
-import { DotError, sessionFor, readSession, saveTemplate, createTask, taskById, claimTask, workAction, submitTask, notifyReview, saveReview, reviewAction, prepareCover, deliver, formatted, resolveDelivery, resultExample } from '../../../../lib/dot.mjs';
+import { DotError, sessionFor, readSession, createTask, taskById, claimTask, workAction, submitTask, notifyReview, saveReview, reviewAction, prepareCover, deliver, formatted, resolveDelivery, resultExample } from '../../../../lib/dot.mjs';
 import { tg } from '../../../../lib/telegram.mjs';
 import { mailConfig, saveMail, mailTransport, saveThreads } from '../../../../lib/connections.mjs';
 import { legacyPost, legacyAction } from '../../../../lib/legacy-posts.mjs';
@@ -48,10 +48,6 @@ async function handle(req, context) {
         return response({ ok:true });
       }
       await saveMail(db,body); return response({ok:true});
-    }
-    if (resource === 'templates') {
-      if (req.method === 'GET') return response({ rows: (await db.query('SELECT * FROM dot_templates ORDER BY updated_at DESC')).rows });
-      if (role === 'editor') return response({ id: await saveTemplate(db, id || null, body) });
     }
     if (resource === 'channels' && role === 'editor') {
       if (req.method === 'GET') return response({ rows: (await db.query('SELECT * FROM dot_channels ORDER BY label')).rows });
@@ -134,10 +130,7 @@ async function handle(req, context) {
             return response({ row: r.rows[0] });
           }
           if (action === 'preview') return response({ output: formatted(await taskById(db, id)) });
-          if (action === 'save-template') {
-            const row = await taskById(db,id);
-            return response({id:await saveTemplate(db,row.template_id,{...row.snapshot,...row.settings})});
-          }
+
         }
       }
     }

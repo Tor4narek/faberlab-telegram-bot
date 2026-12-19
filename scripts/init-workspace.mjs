@@ -5,6 +5,7 @@ import { initializeDot } from '../lib/dot.mjs';
 const db = getPool();
 try {
   await db.query(await readFile(new URL('../db/workspace.sql',import.meta.url),'utf8'));
+  await db.query(await readFile(new URL('../db/workspace-post-templates.sql',import.meta.url),'utf8'));
   await initializeDot(db);
   await syncAllSources(db);
   console.log('Workspace: таблицы созданы, существующие посты сопоставлены');

@@ -116,3 +116,9 @@
   .workspace-editor-shell .block-toolbar .tool-label { display: none; }
   .workspace-editor-shell .block-toolbar button:has(.tool-label) { width: 34px; padding: 7px; }
 }
+
+.post-subsections {margin-block:var(--ws-space-3) var(--ws-space-4);}
+.dot-board .post-subsections [aria-pressed=true] {
+  border-color:var(--ws-accent);
+  color:var(--ws-accent);
+}

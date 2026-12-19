@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { emptyDocument, useMainPostText } from '../../lib/post-document.mjs';
 import { importMarkdown, exportMarkdown, plainInline } from '../../lib/post-blocks.mjs';
-import { materializePostSignature, expandPostTemplate } from '../../lib/post-inline-signature.mjs';
+import { materializePostSignature } from '../../lib/post-inline-signature.mjs';
 import { uploadMedia } from './media-client';
 import { canonicalTimeZone, zonedDateTime, localDateTime } from '../../lib/time-zone.mjs';
 import { telegramPostLink } from '../../lib/telegram-post-link.mjs';
@@ -46,11 +46,26 @@ function currentPost() {
   const url=new URL(location.href);
   return /^\/dot\/posts\/([^/]+)\/?$/.exec(url.pathname)?.[1]||url.searchParams.get('post');
 }
-export default function WorkspacePosts({templates=[],onExit,themeControl}) {
+export default function WorkspacePosts({onExit,themeControl}) {
   const [id,setId]=useState(null),[creating,setCreating]=useState(false),[loaded,setLoaded]=useState(false),[editorKey,setEditorKey]=useState(0);
   const [canManage,setCanManage]=useState(false),[accessOpen,setAccessOpen]=useState(false);
   const [canPartners,setCanPartners]=useState(false),[partnersOpen,setPartnersOpen]=useState(false);
   const [deliverySettings,setDeliverySettings]=useState(false);
+  const [section,setSection]=useState('posts'),[templates,setTemplates]=useState([]);
+  const [canManageTemplates,setCanManageTemplates]=useState(false),[templateBusy,setTemplateBusy]=useState(false);
+  async function refreshTemplates(){
+    const data=await request('post-templates');
+    setTemplates(data.rows||[]);setCanManageTemplates(!!data.canManage);
+  }
+  async function createFromTemplate(template){
+    setTemplateBusy(true);setError('');
+    try {
+      const {row}=await request('posts','POST',{document:template.document,requestKey:crypto.randomUUID()});
+      setId(row.id);setEditorKey(k=>k+1);setUrl(row.id);
+    } catch(e){setError(e.message);}
+    finally{setTemplateBusy(false);}
+  }
+
   const [rows,setRows]=useState([]),[cursor,setCursor]=useState(null),[search,setSearch]=useState(''),[filter,setFilter]=useState('all');
   const [destinations,setDestinations]=useState([]),[error,setError]=useState(''),[loading,setLoading]=useState(false);
   async function refreshDestinations(){
@@ -60,6 +75,7 @@ export default function WorkspacePosts({templates=[],onExit,themeControl}) {
     const sync=()=>{setId(currentPost());setCreating(new URL(location.href).searchParams.get('new')==='1');setEditorKey(k=>k+1);};
     sync();setLoaded(true);window.addEventListener('popstate',sync);
     refreshDestinations().catch(e=>setError(e.message));
+    refreshTemplates().catch(e=>setError(e.message));
     request('access').then(()=>setCanManage(true)).catch(()=>{});
     request('partners').then(()=>setCanPartners(true)).catch(()=>{});
     return ()=>window.removeEventListener('popstate',sync);
@@ -76,7 +92,7 @@ export default function WorkspacePosts({templates=[],onExit,themeControl}) {
   },[loaded,id,creating,search,filter]);
   function back(){setId(null);setCreating(false);setEditorKey(k=>k+1);setUrl(null);}
   if(id||creating) return <PostEditor key={editorKey} id={id} destinations={destinations}
-    templates={templates} themeControl={themeControl} canManage={canManage} onManage={()=>setAccessOpen(true)} canPartners={canPartners} onPartners={()=>setPartnersOpen(true)}
+    templates={templates} canManageTemplates={canManageTemplates} onTemplateSaved={row=>setTemplates(list=>[...list.filter(item=>item.id!==row.id),row].sort((a,b)=>a.name.localeCompare(b.name,'ru')))} themeControl={themeControl} canManage={canManage} onManage={()=>setAccessOpen(true)} canPartners={canPartners} onPartners={()=>setPartnersOpen(true)}
     accessPanel={<>{accessOpen&&<WorkspaceAccess request={request} onClose={()=>setAccessOpen(false)} onChanged={refreshDestinations}/>}
       {partnersOpen&&<WorkspacePartners request={request} destinations={destinations} onClose={()=>setPartnersOpen(false)} onChanged={()=>refreshDestinations().catch(e=>setError(e.message))}/>}
       {deliverySettings&&<WorkspaceDialog title="Настройки публикации" onClose={()=>setDeliverySettings(false)} size="wide">
@@ -95,6 +111,17 @@ export default function WorkspacePosts({templates=[],onExit,themeControl}) {
     {deliverySettings&&<WorkspaceDialog title="Настройки публикации" onClose={()=>setDeliverySettings(false)} size="wide">
       <WorkspacePublicationSettings request={request} destinations={destinations}/></WorkspaceDialog>}
     {error&&<p role="alert" className="error">{error}</p>}
+    {canManageTemplates&&<div className="post-list-actions post-subsections" role="group" aria-label="Подразделы постов">
+      <button type="button" aria-pressed={section==='posts'} onClick={()=>setSection('posts')}>Все посты</button>
+      <button type="button" aria-pressed={section==='templates'} onClick={()=>setSection('templates')}>Шаблоны постов</button>
+    </div>}
+    {section==='templates'&&canManageTemplates?<section aria-labelledby="post-templates-title">
+      <h3 id="post-templates-title">Шаблоны постов</h3>
+      {templates.length?<div className="result-grid">{templates.map(template=><article className="panel" key={template.id}>
+        <h3>{template.name}</h3>
+        <button type="button" disabled={templateBusy} onClick={()=>createFromTemplate(template)}>Создать черновик</button>
+      </article>)}</div>:<p>Откройте пост и нажмите «Сохранить как шаблон» в настройках редактора.</p>}
+    </section>:<>
     <div className="filters"><input aria-label="Поиск постов" placeholder="Поиск по тексту…" value={search} onChange={e=>setSearch(e.target.value)}/>
       <select aria-label="Статус поста" value={filter} onChange={e=>setFilter(e.target.value)}>
         <option value="all">Все</option><option value="draft">Черновики</option><option value="published">Опубликованные</option>
@@ -108,6 +135,7 @@ export default function WorkspacePosts({templates=[],onExit,themeControl}) {
     </button>)}</div>
     {!loading&&!rows.length&&<p>Постов пока нет. Создайте первый пост или поставьте задачу Dot.</p>}
     {cursor&&<button onClick={async()=>{try{const x=await request('posts?'+new URLSearchParams({search,status:filter,cursor}));setRows(old=>[...old,...x.rows]);setCursor(x.next);}catch(e){setError(e.message);}}}>Показать ещё</button>}
+    </>}
   </section>;
 }
 function PostLibrary({active,onOpen,onNew,refresh,onClose}) {
@@ -144,7 +172,7 @@ function PostLibrary({active,onOpen,onNew,refresh,onClose}) {
     {next&&<button onClick={async()=>{try{const x=await request('posts?'+new URLSearchParams({search,status:filter,cursor:next}));setRows(a=>[...a,...x.rows]);setNext(x.next);}catch(e){setError(e.message);}}}>Ещё</button>}
   </aside>;
 }
-function PostEditor({id:initialId,destinations,templates,themeControl,canManage,onManage,canPartners,onPartners,onDeliverySettings,accessPanel,onBack,onCreated,onOpen,onNew}) {
+function PostEditor({id:initialId,destinations,templates,canManageTemplates,onTemplateSaved,themeControl,canManage,onManage,canPartners,onPartners,onDeliverySettings,accessPanel,onBack,onCreated,onOpen,onNew}) {
   const [doc,setDoc]=useState(emptyDocument),[ready,setReady]=useState(!initialId),[saveState,setSaveState]=useState(''),[error,setError]=useState('');
   const [mode,setMode]=useState('visual'),[preview,setPreview]=useState(null),[busy,setBusy]=useState(false),[suggested,setSuggested]=useState(null);
   const [published,setPublished]=useState(false),[deliveries,setDeliveries]=useState([]);
@@ -157,6 +185,7 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
   const [blockIssues,setBlockIssues]=useState([]);
   const [blockFocus,setBlockFocus]=useState(null);
   const [settingsOpen,setSettingsOpen]=useState(false);
+  const [templateForm,setTemplateForm]=useState(null),[templateError,setTemplateError]=useState('');
   const [actionAnchor,setActionAnchor]=useState(null);
   const [canvasView,setCanvasView]=useState('edit');
   const [libraryOpen,setLibraryOpen]=useState(false),[sourceDraft,setSourceDraft]=useState(''),[sourceDirty,setSourceDirty]=useState(false);
@@ -330,19 +359,33 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
     field('target',target);
   }
   function applyTemplate(id) {
-    const raw=templates.find(t=>t.id===id)?.data;
-    const template=raw&&expandPostTemplate(raw);
+    const template=templates.find(item=>item.id===id);
     if(!template)return;
-    if((state.current.doc.markdown.trim()||sourceState.current.dirty)&&!window.confirm('Заменить текст и оформление выбранным шаблоном?'))return;
-    const labels={title:'Заголовок',paragraphs:'Текст поста',action_label:'Подпись ссылки',action_url:'https://example.com',tool_name:'Название инструмента',
-      hashtags:template.hashtags||'',signature:template.signature||''};
-    let format=template.format||'{title}\n\n{paragraphs}';
-    const markdown=format.replace(/\{([a-z][a-z0-9_]*)\}/g,(_,k)=>labels[k]||'['+k+']');
-    change({...emptyDocument(),markdown,
-      target:template.channel?'telegram:'+template.channel:state.current.doc.target,
-      cover:{mode:template.cover==='faber'?'faber':'none'}});
-    loadSource();
-    setEditorVersion(k=>k+1);setMode('visual');setCanvasView('edit');
+    const current=state.current.doc;
+    if((current.markdown.trim()||current.cover.assetId||sourceState.current.dirty)&&
+      !window.confirm('Заменить содержимое и оформление поста выбранным шаблоном?'))return;
+    if(mode==='source'&&!applySource())return;
+    change({...template.document,target:current.target});
+    loadSource();setEditorVersion(k=>k+1);setMode('visual');setCanvasView('edit');
+  }
+  function openTemplateForm(){
+    setTemplateError('');
+    setTemplateForm({id:'',name:title(state.current.doc)});
+  }
+  async function submitTemplate(event){
+    event.preventDefault();
+    if(mode==='source'&&!applySource()){
+      setTemplateError('Исправьте Markdown перед сохранением шаблона.');
+      return;
+    }
+    setBusy(true);setTemplateError('');
+    const {id,name}=templateForm;
+    try{
+      const {row}=await request('post-templates'+(id?'/'+id:''),id?'PATCH':'POST',
+        {name,document:state.current.doc});
+      onTemplateSaved(row);setTemplateForm(null);setSaveState('Шаблон сохранён');
+    }catch(e){setTemplateError(e.message);}
+    finally{setBusy(false);}
   }
   const markdown=doc.markdown;
   const publicationDisabled=busy||!!pendingDelivery||
@@ -547,11 +590,11 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
       }))}</div>}
     <div className="post-editor-grid"><div className="post-writing">
       <div className="post-editor-tools">
-        <div className="editor-tool-group editor-document-options">
+        {canManageTemplates&&templates.length>0&&<div className="editor-tool-group editor-document-options">
           <select aria-label="Применить шаблон" value="" onChange={e=>applyTemplate(e.target.value)}>
-            <option value="">Шаблон</option>{templates.map(t=><option key={t.id} value={t.id}>{t.data.name}</option>)}
+            <option value="">Шаблон</option>{templates.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
-        </div>
+        </div>}
         <div className="editor-tool-group editor-view-options" role="group" aria-label="Режим редактора">
           <button className={mode==='visual'&&canvasView==='edit'?'active':''} aria-pressed={mode==='visual'&&canvasView==='edit'} onClick={()=>{setCanvasView('edit');showVisual();}}>Визуально</button>
           <button className={mode==='source'&&canvasView==='edit'?'active':''} aria-pressed={mode==='source'&&canvasView==='edit'} onClick={()=>{if(mode!=='source')enterSource();else setCanvasView('edit');}}>Markdown</button>
@@ -580,6 +623,8 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
       <aside id="post-settings-drawer" className="post-drawer" aria-label="Настройки поста">
         <div className="post-drawer-head"><div><small>FABER LAB / ПОСТ</small><h2>Настройки</h2></div><button type="button" aria-label="Закрыть панель" onClick={()=>setSettingsOpen(false)}>✕</button></div>
       <div className="post-options">
+        {canManageTemplates&&<button type="button" onClick={()=>{setSettingsOpen(false);openTemplateForm();}}>Сохранить как шаблон</button>}
+
         <label>Канал<select aria-label="Канал" value={doc.target} onChange={e=>{const target=e.target.value;act(()=>selectTarget(target));}}><option value="">Выберите площадку</option>
           {destinations.map(d=><option key={d.id} value={d.id}>{d.label}</option>)}</select></label>
         <label>Обложка<select aria-label="Обложка" value={doc.cover.mode} onChange={e=>field('cover',{...doc.cover,mode:e.target.value,assetId:null,screenshotId:null})}>
@@ -657,6 +702,19 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
         <button onClick={()=>{setDeliveryConfirmation(null);setError('');}}>Отмена</button>
         <button className="primary" disabled={busy} onClick={()=>act(()=>resolveDelivery(deliveryConfirmation.delivery,deliveryConfirmation.sent,deliveryConfirmation.reference))}>Подтвердить</button>
       </DialogActions>
+    </WorkspaceDialog>}
+    {templateForm&&<WorkspaceDialog title="Сохранить шаблон поста" onClose={()=>{if(!busy)setTemplateForm(null);}}>
+      <form onSubmit={submitTemplate}>
+        <WorkspaceField label="Шаблон" value={templateForm.id} options={[['','Создать новый'],...templates.map(({id,name})=>[id,name])]}
+          onChange={id=>setTemplateForm({id,name:templates.find(row=>row.id===id)?.name||title(state.current.doc)})}/>
+        <WorkspaceField label="Название шаблона" data-autofocus value={templateForm.name} maxLength={100} required
+          onChange={name=>setTemplateForm({...templateForm,name})}/>
+        <p>Сохранятся текст, медиа и оформление. Канал выбирается в черновике.</p>
+        {templateError&&<p role="alert" className="error">{templateError}</p>}
+        <DialogActions><button type="button" disabled={busy} onClick={()=>setTemplateForm(null)}>Отмена</button>
+          <button type="submit" className="primary" disabled={busy||!templateForm.name.trim()}>{templateForm.id?'Обновить шаблон':'Сохранить шаблон'}</button>
+        </DialogActions>
+      </form>
     </WorkspaceDialog>}
     {accessPanel}
   </section>;

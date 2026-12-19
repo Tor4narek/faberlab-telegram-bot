@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
-import { initializeDot, createTask, claimTask, submitTask, saveReview, reviewAction, formatted, deliver, saveTemplate, sessionFor, readSession } from '../lib/dot.mjs';
+import { initializeDot, createTask, claimTask, submitTask, saveReview, reviewAction, formatted, deliver, sessionFor, readSession } from '../lib/dot.mjs';
 import { saveThreads } from '../lib/connections.mjs';
 
-test('Dot tasks retain templates, claims, revisions and one publication', async () => {
+test('Dot tasks support direct creation, claims, revisions and one publication', async () => {
   const engine = new PGlite();
   const query = async (sql, args) => { const r = await engine.query(sql, args); return { ...r, rowCount: r.rows.length || r.affectedRows || 0 }; };
   const db = { query, connect: async () => ({ query, release() {} }) };
@@ -16,8 +16,7 @@ test('Dot tasks retain templates, claims, revisions and one publication', async 
   try {
     await engine.exec(await readFile(new URL('../db/dot.sql', import.meta.url), 'utf8'));
     await initializeDot(db);
-    const template = '00000000-0000-4000-8000-000000000001';
-    const id = await createTask(db, template, {});
+    const id = await createTask(db, null, {additional_prompt:'Найди инструмент для магазина'});
     const claim = await claimTask(db, id, 'dot');
     await assert.rejects(claimTask(db, id, 'other'));
     const result = { tool_name:'Tool', title:'Заявки', paragraphs:['Первый абзац','Второй абзац'], source_url:'https://example.com/news', action_url:'https://example.com', action_label:'Демо', tool_url:'https://example.com', cover_title:'Заявки', checked_at:'2026-12-15' };

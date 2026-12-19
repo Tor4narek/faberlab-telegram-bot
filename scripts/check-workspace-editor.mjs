@@ -8,7 +8,8 @@ import { compileDocument, emptyDocument } from '../lib/post-document.mjs';
 const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH||'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true,args:['--no-sandbox']});
 const page=await browser.newPage({viewport:{width:1600,height:1000}});
 const rows=new Map(),errors=[];let conflictNext=false,publishes=0,validatePreview=false,scheduleRequests=[];
-let manageAccess=false;
+let manageAccess=false,taskInput=null;
+const templates=new Map();
 const destinations=[{id:'telegram:-1001',label:'Тест',platform:'telegram'}];
 const screenshots=process.env.LAYOUT_SCREENSHOTS;
 if(screenshots)await mkdir(screenshots,{recursive:true});
@@ -31,6 +32,20 @@ await page.route('https://tile.openstreetmap.org/**',route=>route.fulfill({body:
 await page.route('**/api/**',async route=>{
   const req=route.request(),path=new URL(req.url()).pathname,reply=(json,status=200)=>route.fulfill({json,status});
   if(path==='/api/dot/me')return reply({role:'editor'});
+  if(path==='/api/dot/tasks'&&req.method()==='POST'){
+    taskInput=req.postDataJSON();return reply({id:crypto.randomUUID()});
+  }
+  if(path.endsWith('/post-templates')&&req.method()==='GET')return reply({rows:[...templates.values()],canManage:true});
+  if(path.endsWith('/post-templates')&&req.method()==='POST'){
+    const {name,document}=req.postDataJSON();
+    const row={id:crypto.randomUUID(),name,document:{...document,target:'',variants:{}}};
+    templates.set(row.id,row);return reply({row},201);
+  }
+  if(path.includes('/post-templates/')&&req.method()==='PATCH'){
+    const id=path.split('/').at(-1),{name,document}=req.postDataJSON();
+    const row={id,name,document:{...document,target:'',variants:{}}};
+    templates.set(id,row);return reply({row});
+  }
   if(path==='/api/dot/settings')return reply({telegram:{configured:true},mail:{},threads:{}});
   if(path.startsWith('/api/dot/'))return reply({rows:[]});
   if(path.endsWith('/auth/config'))return reply({telegramLogin:false});
@@ -81,7 +96,7 @@ try{
   const navigation=page.getByRole('navigation',{name:'Разделы Workspace'});
   for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
     await page.setViewportSize(viewport);
-    for(const [menu,heading] of [['Канбан','В работе.'],['Шаблоны','Шаблоны'],['Компании','Компании.'],['Настройки','Настройки.']]){
+    for(const [menu,heading] of [['Канбан','В работе.'],['Компании','Компании.'],['Настройки','Настройки.']]){
       await navigation.getByRole('button',{name:new RegExp(menu)}).click();
       await page.getByRole('heading',{name:heading,exact:true}).waitFor();
       const bounds=await page.evaluate(()=>({width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth}));
@@ -89,6 +104,12 @@ try{
     }
   }
   await page.setViewportSize({width:1600,height:1000});
+  await navigation.getByRole('button',{name:/Канбан/}).click();
+  await page.getByRole('button',{name:/Добавить задачу/}).click();
+  await page.getByLabel('Дополнительные пожелания').fill('Найди инструмент для интернет-магазина');
+  await page.getByRole('button',{name:'Поставить задачу'}).click();
+  await page.getByRole('button',{name:/Добавить задачу/}).waitFor();
+  assert.deepEqual(taskInput,{inputs:{additional_prompt:'Найди инструмент для интернет-магазина'}});
   await page.getByRole('navigation',{name:'Разделы Workspace'}).getByRole('button',{name:/Посты/}).click();
   await page.getByRole('heading',{name:'Посты.'}).waitFor();
   assert.equal(await page.locator('.block-editor').count(),0,'Список должен открываться первым');
@@ -98,7 +119,7 @@ try{
   for(const viewport of [{width:1600,height:1000},{width:1024,height:768},{width:390,height:844}]){
     await page.setViewportSize(viewport);
     const toolbar=page.locator('.block-toolbar');
-    for(const label of ['Применить шаблон','Тип блока']){
+    for(const label of ['Тип блока']){
       const arrow=await page.getByLabel(label,{exact:true}).evaluate(el=>{
         const style=getComputedStyle(el);
         return {appearance:style.appearance, image:style.backgroundImage, padding:parseFloat(style.paddingInlineEnd)};
@@ -573,6 +594,21 @@ try{
     assert.ok(await mediaBubble.locator(selector).count(),'Нет в предпросмотре '+selector);
   await mediaBubble.getByRole('button',{name:'Показать спойлер'}).click();
   assert.equal(await mediaBubble.getByRole('button',{name:'Показать спойлер'}).count(),0);
+  await page.getByRole('button',{name:'Настройки поста'}).click();
+  await page.getByRole('button',{name:'Сохранить как шаблон'}).click();
+  const templateDialog=page.getByRole('dialog',{name:'Сохранить шаблон поста'});
+  await templateDialog.getByLabel('Название шаблона').fill('Технологии');
+  await templateDialog.getByRole('button',{name:'Сохранить шаблон',exact:true}).click();
+  await templateDialog.waitFor({state:'hidden'});
+  assert.equal(templates.size,1);
+  assert.equal([...templates.values()][0].document.target,'');
+  await page.goto(process.env.TEST_URL||'http://localhost:3210/dot');
+  await page.getByRole('navigation',{name:'Разделы Workspace'}).getByRole('button',{name:/Посты/}).click();
+  await page.getByRole('button',{name:'Шаблоны постов',exact:true}).click();
+  await page.getByRole('heading',{name:'Технологии',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Создать черновик'}).click();
+  await page.locator('.block-editor').getByText('Медиа для проверки',{exact:false}).first().waitFor();
+  assert.equal([...rows.values()].at(-1).document.target,'');
   assert.deepEqual(errors,[]);
   console.log('Каталог, вложенные блоки, Markdown, конфликт, предпросмотр и публикация проверены');
 }catch(e){await page.screenshot({path:'workspace-editor-failure.png',fullPage:true});console.error((await page.locator('body').innerText()).slice(0,3000),errors);throw e;}

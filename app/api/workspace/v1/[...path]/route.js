@@ -18,6 +18,7 @@ import { prepareImportedDocument } from '../../../../../lib/workspace-document-m
 import { renderCover } from '../../../../../lib/cover.mjs';
 import { dispatchWorkspaceEvents } from '../../../../../lib/workspace-dispatch.mjs';
 import { randomUUID } from 'node:crypto';
+import { listPostTemplates, savePostTemplate } from '../../../../../lib/workspace-post-templates.mjs';
 import { retryPostCover } from '../../../../../lib/workspace-cover.mjs';
 
 export const runtime = 'nodejs';
@@ -33,6 +34,12 @@ async function handle(req,context) {
       if(!sameOrigin)return json({error:'Forbidden',code:'origin',requestId},403);
     }
     const {path} = await context.params, [resource,id,action,deliveryId] = path;
+    if(resource==='post-templates'&&!action){
+      if(req.method==='GET'&&!id)return json({rows:actor.owner?await listPostTemplates(db):[],canManage:actor.owner});
+      if(!actor.owner)throw new DocumentError('Требуются права владельца',403);
+      if(req.method==='POST'&&!id)return json({row:await savePostTemplate(db,null,await req.json())},201);
+      if(req.method==='PATCH'&&id)return json({row:await savePostTemplate(db,id,await req.json())});
+    }
     if (resource === 'destinations' && req.method === 'GET') {
       const rows=await listDestinations(db);return json({rows:actor.owner?rows:rows.filter(d=>actor.targets.includes(d.id))});
     }
