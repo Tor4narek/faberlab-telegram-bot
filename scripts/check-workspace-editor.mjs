@@ -58,6 +58,10 @@ await page.route('**/api/**',async route=>{
   }
   if(path.endsWith('/destinations'))return reply({rows:destinations});
   if(path.endsWith('/publication-settings'))return reply({testChannel:'',testedAt:null,richEnabled:false});
+  if(path.endsWith('/cover')&&req.method()==='POST'){
+    const {assetId}=req.postDataJSON();
+    return reply({id:crypto.randomUUID(),screenshotId:assetId});
+  }
   if(path.endsWith('/media/capabilities'))return reply({directUpload:false});
   if(path.endsWith('/media')&&req.method()==='POST')return reply({id:crypto.randomUUID()},201);
   if(videoIds.has(path.split('/').at(-1))&&req.method()==='GET')return route.fulfill({body:videoBytes,contentType:'video/webm'});
@@ -359,12 +363,38 @@ try{
   await page.getByRole('button',{name:/Настройки поста/}).click();
   assert.equal(await page.getByLabel('Хэштеги',{exact:true}).count(),0);
   assert.equal(await page.getByLabel('Подпись',{exact:true}).count(),0);
-  await page.getByLabel('Обложка',{exact:true}).selectOption('upload');
-  assert.equal(await page.locator('.post-drawer input[type=file]:visible').count(),0,'Нативная кнопка файла видна');
-  await selectPhoto(()=>page.getByRole('button',{name:'Выбрать фото'}).click());
-  await page.locator('.post-drawer .cover-thumb').waitFor();
-  await page.getByText('sample.png',{exact:true}).waitFor();
-  await page.getByLabel('Обложка',{exact:true}).selectOption('none');
+  await page.getByRole('button',{name:'Закрыть панель'}).click();
+  const coverMenu=page.getByRole('dialog',{name:'Шаблоны обложек'});
+  await page.getByRole('button',{name:'Добавить обложку'}).click();
+  await coverMenu.getByRole('button',{name:'Faber Lab · скриншот'}).click();
+  const coverEditor=page.getByRole('dialog',{name:'Редактор обложки'});
+  const coverFrame=coverEditor.frameLocator('iframe');
+  await coverFrame.getByRole('textbox',{name:'Заголовок обложки'}).fill('Новая обложка');
+  await coverFrame.getByRole('textbox',{name:'Название инструмента'}).fill('Инструмент');
+  await selectPhoto(()=>coverEditor.getByRole('button',{name:'Загрузить скриншот'}).click());
+  await coverEditor.getByRole('button',{name:'Заменить скриншот'}).waitFor();
+  await coverEditor.getByRole('slider',{name:'Масштаб'}).press('ArrowRight');
+  const coverRequest=page.waitForRequest(req=>req.url().endsWith('/api/workspace/v1/cover')&&req.method()==='POST');
+  await coverEditor.getByRole('button',{name:'Применить'}).click();
+  const submittedCover=(await coverRequest).postDataJSON();
+  assert.equal(submittedCover.title,'Новая обложка');
+  assert.equal(submittedCover.toolName,'Инструмент');
+  assert.equal(submittedCover.templateId,'faber-technology');
+  assert.ok(submittedCover.frame.zoom>1);
+  await coverEditor.waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'Открыть обложку'}).click();
+  await coverFrame.getByRole('textbox',{name:'Заголовок обложки'}).fill('Незавершённое изменение');
+  await coverEditor.getByRole('button',{name:'Отмена',exact:true}).click();
+  await page.getByRole('button',{name:'Открыть обложку'}).click();
+  assert.equal(await coverFrame.getByRole('textbox',{name:'Заголовок обложки'}).innerText(),'Новая обложка');
+  await coverEditor.getByRole('button',{name:'Отмена',exact:true}).click();
+  await page.getByRole('button',{name:'Сменить шаблон'}).click();
+  await selectPhoto(()=>coverMenu.getByRole('button',{name:'Загрузить готовую'}).click());
+  await page.getByRole('button',{name:'Открыть обложку'}).click();
+  await page.getByRole('dialog',{name:'Готовая обложка'}).waitFor();
+  await page.getByRole('dialog',{name:'Готовая обложка'}).getByRole('button',{name:'Закрыть',exact:true}).last().click();
+  await page.getByRole('button',{name:/Настройки поста/}).click();
+  await page.getByRole('button',{name:'Убрать обложку'}).click();
   await page.getByRole('button',{name:'Закрыть панель'}).click();
   await page.getByRole('button',{name:'＋ Добавить блок',exact:true}).click();await command('Обычный текст').click();
   const tagText=page.locator('.block-page > .editor-block').last().getByRole('textbox',{name:'Текст',exact:true});

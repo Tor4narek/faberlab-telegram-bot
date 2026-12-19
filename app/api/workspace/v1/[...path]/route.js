@@ -16,10 +16,11 @@ import { operateMessage, resolveMessageOperation } from '../../../../../lib/work
 import { previewPost, approvePost, resolvePostDelivery, listDestinations, testPost, publicationSettings, savePublicationSettings } from '../../../../../lib/publishing.mjs';
 import { prepareImportedDocument } from '../../../../../lib/workspace-document-migration.mjs';
 import { renderCover } from '../../../../../lib/cover.mjs';
+import { defaultCoverTemplate, coverTemplateById, coverFrame } from '../../../../../lib/cover-templates.mjs';
 import { dispatchWorkspaceEvents } from '../../../../../lib/workspace-dispatch.mjs';
 import { randomUUID } from 'node:crypto';
 import { listPostTemplates, savePostTemplate } from '../../../../../lib/workspace-post-templates.mjs';
-import { retryPostCover } from '../../../../../lib/workspace-cover.mjs';
+import { retryPostCover, dotCoverSource } from '../../../../../lib/workspace-cover.mjs';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -125,10 +126,22 @@ async function handle(req,context) {
       const body = await req.json();
       if (typeof body.title !== 'string' || !body.title.trim() || body.title.length>120 || typeof body.toolName!=='string' || body.toolName.length>100)
         throw new DocumentError('Проверьте заголовок обложки');
-      if(body.assetId)await assertMedia(db,actor,body.assetId);
-      const screenshot = body.assetId ? await mediaBytes(await mediaById(db,body.assetId)) : null;
-      const {png} = await renderCover({title:body.title,toolName:body.toolName,toolUrl:'',screenshot,screenshotEnabled:false});
-      return json(await storeMedia(db,png,actor.id));
+      const template=body.templateId?coverTemplateById(body.templateId):defaultCoverTemplate;
+      if(!template)throw new DocumentError('Шаблон обложки не найден',404);
+      let screenshotId=body.assetId||null,screenshot=null;
+      if(screenshotId){
+        await assertMedia(db,actor,screenshotId);
+        screenshot=await mediaBytes(await mediaById(db,screenshotId));
+      }else if(body.sourcePostId){
+        const source=await getPost(db,body.sourcePostId);
+        await assertPost(db,actor,source);
+        screenshot=await dotCoverSource(db,source);
+        if(!screenshot)throw new DocumentError('Исходный скриншот недоступен. Загрузите другой.',404);
+      }
+      const {png}=await renderCover({title:body.title,toolName:body.toolName,screenshot,templateId:template.id,
+        frame:coverFrame(body.frame),screenshotEnabled:false});
+      if(screenshot&&!screenshotId)screenshotId=(await storeMedia(db,screenshot,actor.id)).id;
+      return json({...await storeMedia(db,png,actor.id),screenshotId});
     }
     if (resource === 'posts' && !id && req.method === 'GET') {
       const q = new URL(req.url).searchParams;
@@ -146,6 +159,12 @@ async function handle(req,context) {
       await assertPost(db,actor,post);
       if (post.origin !== 'manual') post = await syncSource(db,post.origin,post.source_id) || post;
       await assertPost(db,actor,post);
+      if(req.method==='GET'&&action==='cover-source'){
+        const source=await dotCoverSource(db,post);
+        if(!source)throw new DocumentError('Исходный скриншот недоступен',404);
+        const {default:sharp}=await import('sharp');
+        return new Response(await sharp(source).png().toBuffer(),{headers:{'Content-Type':'image/png','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+      }
       if (req.method === 'GET' && action === 'thumbnail') {
         post=await hydrateCover(db,post);
         if(!post.document.cover?.assetId) return json({error:'Обложка не готова'},404);

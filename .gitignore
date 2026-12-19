@@ -8,3 +8,5 @@ node_modules/
 .workflow-data/
 public/workspace/ort/
 public/workspace/ffmpeg/
+
+/public/workspace/cover-templates/

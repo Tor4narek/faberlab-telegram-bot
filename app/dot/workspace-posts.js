@@ -11,7 +11,7 @@ import PostPreview from './post-preview';
 import WorkspaceAccess from './workspace-access';
 import WorkspacePartners from './workspace-partners';
 import WorkspacePublicationSettings from './workspace-publication-settings';
-import FilePicker from './file-picker';
+import PostCover from './post-cover-editor';
 import EditorIcon from './editor-icon';
 import EditorPopover from './editor-popover';
 import { WorkspaceDialog, DialogActions, WorkspaceLoading, WorkspaceField } from './workspace-ui';
@@ -510,6 +510,12 @@ function PostEditor({id:initialId,destinations,templates,canManageTemplates,onTe
     catch {return new Date(s.run_at).toLocaleString('ru-RU');}
   }
   function button(label,fn){return <button type="button" disabled={busy} onClick={()=>act(fn)}>{label}</button>;}
+  const coverPanel=<PostCover cover={doc.cover} origin={origin} postId={state.current.id} upload={upload} request={request}
+    fallbackTitle={title(doc)==='Без названия'?'':title(doc)} onChange={value=>field('cover',value)}
+    retry={()=>act(async()=>{
+      await request('posts/'+state.current.id+'/cover-retry','POST',{});
+      setSaveState('Подготовка обложки запущена');
+    })}/>;
   if(!ready)return <section>{error?<p role="alert">{error}</p>:'Открываем пост…'} <button onClick={onBack}>← Посты</button></section>;
   return <section className="post-editor post-editor-fullscreen workspace-editor-shell">
     {libraryOpen&&<PostLibrary active={state.current.id} refresh={saveState} onClose={()=>setLibraryOpen(false)}
@@ -602,17 +608,15 @@ function PostEditor({id:initialId,destinations,templates,canManageTemplates,onTe
         </div>
       </div>
       {canvasView==='edit'&&<div className="post-canvas">
-      {doc.cover.mode!=='none'&&doc.cover.assetId&&!doc.cover.below&&<button type="button" className="canvas-cover" onClick={()=>setSettingsOpen(true)} title="Настроить обложку"><img src={apiRoot+'media/'+doc.cover.assetId} alt="Обложка поста"/><span>Изменить обложку</span></button>}
       {mode==='visual'?<RichEditor key={editorVersion} markdown={markdown}
         blockDocument={doc.blockDocument}
         onChange={setBlocks} upload={upload} workspaceId={destinations.find(d=>d.id===doc.target)?.workspaceId||null}
         canConvert={canManage||canPartners} onSettings={()=>setSettingsOpen(true)}
-        blockIssues={blockIssues} focusedBlock={blockFocus}/>:
-        <><MarkdownEditor key={editorVersion} value={sourceDraft} onChange={text=>{
+        blockIssues={blockIssues} focusedBlock={blockFocus} beforeContent={coverPanel}/>:
+        <>{coverPanel}<MarkdownEditor key={editorVersion} value={sourceDraft} onChange={text=>{
           sourceState.current={dirty:true,text};setSourceDraft(text);setSourceDirty(true);setSaveState('Изменено');persistLocal();
           clearTimeout(timer.current);if(!state.current.conflict)timer.current=setTimeout(()=>save().catch(()=>{}),800);
         }}/>{sourceDirty&&<button onClick={applySource}>Применить Markdown</button>}</>}
-      {doc.cover.mode!=='none'&&doc.cover.assetId&&doc.cover.below&&<button type="button" className="canvas-cover" onClick={()=>setSettingsOpen(true)}><img src={apiRoot+'media/'+doc.cover.assetId} alt="Обложка поста"/><span>Изменить обложку</span></button>}
       {doc.buttons.length>0&&<div className="canvas-buttons">{doc.buttons.map((b,i)=><button type="button" key={i} onClick={()=>setSettingsOpen(true)}>{b.text||'Кнопка'} ↗</button>)}</div>}
       </div>}
       {canvasView==='preview'&&!preview&&<PostPreview document={useMainPostText(doc)} target={doc.target} channelLabel={destinations.find(d=>d.id===doc.target)?.label}/>}
@@ -627,25 +631,11 @@ function PostEditor({id:initialId,destinations,templates,canManageTemplates,onTe
 
         <label>Канал<select aria-label="Канал" value={doc.target} onChange={e=>{const target=e.target.value;act(()=>selectTarget(target));}}><option value="">Выберите площадку</option>
           {destinations.map(d=><option key={d.id} value={d.id}>{d.label}</option>)}</select></label>
-        <label>Обложка<select aria-label="Обложка" value={doc.cover.mode} onChange={e=>field('cover',{...doc.cover,mode:e.target.value,assetId:null,screenshotId:null})}>
-          <option value="none">Без обложки</option><option value="upload">Загрузить фото</option><option value="faber">Шаблон Faber Lab</option></select></label>
         {doc.cover.mode!=='none'&&<>
-          <FilePicker key={doc.cover.mode} title={doc.cover.mode==='faber'?'Скриншот для шаблона':'Обложка поста'}
-            action={doc.cover.mode==='faber'?'Выбрать скриншот':'Выбрать фото'} accept="image/png,image/jpeg,image/webp"
-            attached={!!(doc.cover.mode==='faber'?doc.cover.screenshotId:doc.cover.assetId)} onFile={f=>act(async()=>{
-            const media=await upload(f);field('cover',doc.cover.mode==='faber'?{...doc.cover,screenshotId:media.id,assetId:null}:{...doc.cover,assetId:media.id});
-          })}/>
-          {doc.cover.mode==='faber'&&<>
-            <label>Заголовок обложки<input value={doc.cover.title||''} onChange={e=>field('cover',{...doc.cover,title:e.target.value,assetId:null})}/></label>
-            <label>Название инструмента<input value={doc.cover.toolName||''} onChange={e=>field('cover',{...doc.cover,toolName:e.target.value,assetId:null})}/></label>
-            {button('Собрать обложку',async()=>{const m=await request('cover','POST',{title:doc.cover.title,toolName:doc.cover.toolName||'',assetId:doc.cover.screenshotId});field('cover',{...doc.cover,assetId:m.id});})}
-            {origin==='dot'&&state.current.id&&!doc.cover.assetId&&button('Повторить подготовку обложки Dot',async()=>{
-              await request('posts/'+state.current.id+'/cover-retry','POST',{});setSaveState('Подготовка обложки запущена');
-            })}
-          </>}
-          {doc.cover.assetId&&<img className="cover-thumb" src={apiRoot+'media/'+doc.cover.assetId} alt="Обложка"/>}
+          <h3>Обложка</h3>
           <label className="check"><input type="checkbox" checked={!!doc.cover.spoiler} onChange={e=>field('cover',{...doc.cover,spoiler:e.target.checked})}/>Спойлер для фото</label>
           <label className="check"><input type="checkbox" checked={!!doc.cover.below} onChange={e=>field('cover',{...doc.cover,below:e.target.checked})}/>Обложка под текстом</label>
+          <button type="button" onClick={()=>field('cover',{mode:'none'})}>Убрать обложку</button>
         </>}
         <h3>Кнопки под постом</h3>
         {doc.buttons.map((b,i)=><div className="button-fields" key={i}>

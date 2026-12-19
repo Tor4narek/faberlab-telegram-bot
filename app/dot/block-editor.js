@@ -92,7 +92,7 @@ function MediaGroup({block:b,renderBlock,onAdd,onMove,onUngroup,onMode,onReorder
   </div>;
 }
 export default function BlockEditor({blockDocument,markdown,onChange,upload,onSettings,workspaceId,
-  canConvert=false,disabled=false,blockIssues=[],focusedBlock=null}) {
+  canConvert=false,disabled=false,blockIssues=[],focusedBlock=null,beforeContent=null}) {
   const initial=useMemo(()=>{
     if(blockDocument){
       const document=numberFootnotes(blockDocument);
@@ -906,6 +906,7 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     </EditorPopover>}
     {floating&&<div className="block-floating" role="toolbar" aria-label="Форматирование выделения" style={floating} onMouseDown={e=>e.preventDefault()}>{formatButtons()}</div>}
     {message&&<p role="alert">{message} · Перейдите в Markdown для исправления.</p>}
+    {beforeContent}
     <div className="block-page">
       {doc.blocks.map(b=>{
         const pending=uploads.filter(u=>u.where.id&&contains(b,u.where.id));
