@@ -8,7 +8,7 @@ import { compileDocument, emptyDocument } from '../lib/post-document.mjs';
 const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH||'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true,args:['--no-sandbox']});
 const page=await browser.newPage({viewport:{width:1600,height:1000}});
 const rows=new Map(),errors=[];let conflictNext=false,publishes=0,validatePreview=false,scheduleRequests=[];
-let manageAccess=false,taskInput=null;
+let manageAccess=false,taskInput=null,removalRequests=0;
 const templates=new Map();
 const destinations=[{id:'telegram:-1001',label:'Тест',platform:'telegram'}];
 const screenshots=process.env.LAYOUT_SCREENSHOTS;
@@ -88,6 +88,11 @@ await page.route('**/api/**',async route=>{
     row.schedules=[schedule];return reply({row:schedule});
   }
   if(path.includes('/deliveries/'))return reply({row:{id:'delivery-1',target:'telegram:-1001',status:'sent',external_id:'42'}});
+  if(row&&req.method()==='DELETE'){
+    removalRequests++;
+    if(req.postDataJSON().revision!==row.revision)return reply({error:'Пост изменился'},409);
+    rows.delete(id);return reply({ok:true});
+  }
   if(row&&req.method()==='PATCH'){
     if(conflictNext){conflictNext=false;row.revision++;row.document={...row.document,markdown:'Серверная версия'};return reply({error:'Пост изменился'},409);}
     row.document=req.postDataJSON().document;row.revision++;return reply({row});
@@ -639,6 +644,24 @@ try{
   await page.getByRole('button',{name:'Создать черновик'}).click();
   await page.locator('.block-editor').getByText('Медиа для проверки',{exact:false}).first().waitFor();
   assert.equal([...rows.values()].at(-1).document.target,'');
+  const draftToRemove=[...rows.values()].at(-1);
+  await page.getByRole('button',{name:'Настройки поста'}).click();
+  await page.getByRole('button',{name:'Удалить пост',exact:true}).click();
+  const deleteDialog=page.getByRole('dialog',{name:'Удалить пост?'});
+  await deleteDialog.getByRole('button',{name:'Отмена',exact:true}).click();
+  assert.equal(removalRequests,0);
+  await page.getByRole('button',{name:'Настройки поста'}).click();
+  await page.getByRole('button',{name:'Удалить пост',exact:true}).click();
+  await deleteDialog.getByRole('button',{name:'Удалить пост',exact:true}).click();
+  await page.getByRole('status').filter({hasText:'Пост удалён'}).waitFor();
+  assert.equal(rows.has(draftToRemove.id),false);
+  assert.equal(removalRequests,1);
+  await page.getByRole('button',{name:'Все посты',exact:true}).click();
+  await page.getByRole('button',{name:/Удалить пост «Медиа для проверки/}).click();
+  await deleteDialog.getByRole('button',{name:'Удалить пост',exact:true}).click();
+  await deleteDialog.waitFor({state:'hidden'});
+  assert.equal(rows.has(fixtureId),false);
+  assert.equal(removalRequests,2);
   assert.deepEqual(errors,[]);
   console.log('Каталог, вложенные блоки, Markdown, конфликт, предпросмотр и публикация проверены');
 }catch(e){await page.screenshot({path:'workspace-editor-failure.png',fullPage:true});console.error((await page.locator('body').innerText()).slice(0,3000),errors);throw e;}

@@ -6,7 +6,7 @@ import { partnerSettings, connectPartner, connectPartnerChannel, grantPartnerCha
 import { emojiPacks, importEmojiPack, updateEmojiPack, emojiPreview } from '../../../../../lib/workspace-emoji.mjs';
 import { managedEmojiSets, convertMediaEmoji, emojiConversionVerified } from '../../../../../lib/workspace-emoji-conversion.mjs';
 import { DocumentError, emptyDocument } from '../../../../../lib/post-document.mjs';
-import { createPost, updatePost, getPost, listPosts, syncAllSources, syncSource, hydrateCover, storeMedia, mediaById, mediaBytes, postWithDeliveries, setPostFlags } from '../../../../../lib/workspace-posts.mjs';
+import { createPost, updatePost, getPost, listPosts, syncAllSources, syncSource, hydrateCover, storeMedia, mediaById, mediaBytes, postWithDeliveries, setPostFlags, removePost } from '../../../../../lib/workspace-posts.mjs';
 import { assetStream, rangeStream, blobEnabled, registerAsset, uploadReservation, MAX_ASSET_BYTES } from '../../../../../lib/workspace-assets.mjs';
 import { start } from 'workflow/api';
 import { assetWorkflow } from '../../../../../workflows/assets.mjs';
@@ -165,6 +165,11 @@ async function handle(req,context) {
         const {default:sharp}=await import('sharp');
         return new Response(await sharp(source).png().toBuffer(),{headers:{'Content-Type':'image/png','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
       }
+      if(req.method==='DELETE'&&!action){
+        const {revision}=await req.json();
+        await removePost(db,id,revision);
+        return json({ok:true});
+      }
       if (req.method === 'GET' && action === 'thumbnail') {
         post=await hydrateCover(db,post);
         if(!post.document.cover?.assetId) return json({error:'Обложка не готова'},404);
@@ -261,7 +266,7 @@ async function handle(req,context) {
     if (resource === 'sources' && id && action && req.method === 'POST') {
       if(!actor.owner)throw new DocumentError('Требуются права владельца',403);
       const row = await syncSource(db,id,action);
-      if (!row) throw new DocumentError('Источник не найден',404);
+      if (!row||row.removed_at) throw new DocumentError('Источник не найден',404);
       return json({row:await hydrateCover(db,row)});
     }
     return json({error:'Действие недоступно'},404);
@@ -271,4 +276,4 @@ async function handle(req,context) {
     return json({error:message,message,code:status===409?'conflict':status===400?'invalid_request':'request_failed',requestId},status);
   }
 }
-export { handle as GET, handle as POST, handle as PATCH };
+export { handle as GET, handle as POST, handle as PATCH, handle as DELETE };

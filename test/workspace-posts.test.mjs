@@ -5,8 +5,9 @@ import { PGlite } from '@electric-sql/pglite';
 import sharp from 'sharp';
 import { emptyDocument, compileDocument, parseMarkdown, plainBlocks } from '../lib/post-document.mjs';
 import { adapters, platformOf, listDestinations } from '../lib/publish-adapters.mjs';
-import { createPost, updatePost, getPost, listPosts, syncSource, syncAllSources, storeMedia, hydrateCover } from '../lib/workspace-posts.mjs';
+import { createPost, updatePost, getPost, listPosts, syncSource, syncAllSources, storeMedia, hydrateCover, removePost } from '../lib/workspace-posts.mjs';
 import { previewPost, publishPost } from '../lib/publishing.mjs';
+import { saveSchedule, runSchedule } from '../lib/workspace-schedules.mjs';
 import { operateMessage } from '../lib/workspace-messages.mjs';
 import { requestPostCover, prepareWorkspaceCover } from '../lib/workspace-cover.mjs';
 import { processWorkspaceEvent } from '../lib/workspace-events.mjs';
@@ -135,5 +136,29 @@ test('Workspace imports Dot once, keeps edits, validates revisions and publishes
     assert.equal((await getPost(db,manual.id)).id,manual.id);
     const unsafe=await createPost(db,{...emptyDocument(),markdown:'<script>alert(1)</script>',target:'telegram:-1001'});
     await assert.rejects(previewPost(db,unsafe.id,1,unsafe.document.target),/HTML/);
+    const draft=await createPost(db,{...emptyDocument(),markdown:'Отложенный',target:'telegram:-1001'});
+    const draftPlan=await previewPost(db,draft.id,draft.revision,draft.document.target);
+    const scheduled=await saveSchedule(db,draft.id,{revision:draft.revision,target:draftPlan.target,
+      planHash:draftPlan.planHash,runAt:new Date(Date.now()+60_000).toISOString()});
+    await assert.rejects(removePost(db,draft.id,draft.revision+1),{status:409});
+    await db.query("UPDATE workspace_schedules SET status='running' WHERE id=$1",[scheduled.id]);
+    await assert.rejects(removePost(db,draft.id,draft.revision),{status:409});
+    await db.query("UPDATE workspace_schedules SET status='scheduled' WHERE id=$1",[scheduled.id]);
+    await removePost(db,draft.id,draft.revision);
+    assert.equal((await db.query('SELECT status FROM workspace_schedules WHERE id=$1',[scheduled.id])).rows[0].status,'cancelled');
+    assert.deepEqual(await runSchedule(db,scheduled.id,scheduled.generation),{skipped:true});
+    await assert.rejects(previewPost(db,draft.id,draft.revision,draft.document.target),{status:404});
+    await assert.rejects(updatePost(db,draft.id,draft.revision,draft.document),{status:404});
+
+    await removePost(db,covered.id,covered.revision);
+    assert.ok((await syncSource(db,'dot',id)).removed_at);
+    await syncAllSources(db);
+    const beforeRemoval=calls.length;
+    await removePost(db,manual.id,manual.revision);
+    assert.equal(calls.length,beforeRemoval,'Removal must not contact Telegram');
+    assert.equal((await db.query("SELECT COUNT(*)::int AS count FROM workspace_deliveries WHERE post_id=$1 AND status='sent' AND deleted_at IS NULL",[manual.id])).rows[0].count,2);
+    const listed=(await listPosts(db,{limit:30})).rows.map(row=>row.id);
+    for(const removed of [draft.id,covered.id,manual.id])assert.ok(!listed.includes(removed));
+
   } finally {globalThis.fetch=original;await engine.close();}
 });

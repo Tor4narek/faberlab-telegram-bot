@@ -30,6 +30,25 @@ async function request(path,method='GET',body,headers={}) {
 const upload=(file,options)=>uploadMedia(file,options);
 const title=doc=>doc.title||((doc.blockDocument?.blocks||[]).map(b=>plainInline(b.text||b.summary)).find(x=>x.trim())||
   (doc.markdown||'').split('\n').find(x=>x.trim()&&!x.startsWith('<!--'))?.replace(/^[#*\s]+/,'')||'Без названия').slice(0,100);
+function DeletePostDialog({post,onClose,onConfirm}){
+  const [busy,setBusy]=useState(false),[error,setError]=useState('');
+  async function confirm(){
+    setBusy(true);setError('');
+    try{await onConfirm(post);}
+    catch(error){setError(error.message);setBusy(false);}
+  }
+  return <WorkspaceDialog title="Удалить пост?" onClose={()=>{if(!busy)onClose();}}>
+    <p>«{post.title||title(post.document)}» исчезнет из Workspace.</p>
+    {post.published&&<p>Опубликованное сообщение останется в канале.</p>}
+    {post.scheduled&&<p>Отложенная публикация будет отменена.</p>}
+    {error&&<p role="alert" className="error">{error}</p>}
+    <DialogActions>
+      <button type="button" disabled={busy} onClick={onClose}>Отмена</button>
+      <button type="button" className="danger-action" disabled={busy} onClick={confirm}>{busy?'Удаляем…':'Удалить пост'}</button>
+    </DialogActions>
+  </WorkspaceDialog>;
+}
+
 function setUrl(id,replace=false) {
   const url=new URL(location.href);
   url.pathname=id?'/dot/posts/'+encodeURIComponent(id):'/dot';
@@ -52,6 +71,7 @@ export default function WorkspacePosts({onExit,themeControl}) {
   const [canPartners,setCanPartners]=useState(false),[partnersOpen,setPartnersOpen]=useState(false);
   const [deliverySettings,setDeliverySettings]=useState(false);
   const [section,setSection]=useState('posts'),[templates,setTemplates]=useState([]);
+  const [removal,setRemoval]=useState(null),[removedCount,setRemovedCount]=useState(0),[notice,setNotice]=useState('');
   const [canManageTemplates,setCanManageTemplates]=useState(false),[templateBusy,setTemplateBusy]=useState(false);
   async function refreshTemplates(){
     const data=await request('post-templates');
@@ -91,7 +111,19 @@ export default function WorkspacePosts({onExit,themeControl}) {
     return ()=>{cancelled=true;clearTimeout(timer);};
   },[loaded,id,creating,search,filter]);
   function back(){setId(null);setCreating(false);setEditorKey(k=>k+1);setUrl(null);}
-  if(id||creating) return <PostEditor key={editorKey} id={id} destinations={destinations}
+  async function deletePost(post){
+    try{
+      const revision=post.prepare?await post.prepare():post.revision;
+      await request('posts/'+post.id,'DELETE',{revision});
+    }catch(error){post.resume?.();throw error;}
+    try {localStorage.removeItem('faber-workspace-recovery:'+post.id);}catch{}
+    setRows(list=>list.filter(row=>row.id!==post.id));
+    setRemovedCount(count=>count+1);setRemoval(null);setNotice('Пост удалён');
+    if(post.id===id)back();
+  }
+  const deleteDialog=removal&&<DeletePostDialog key={removal.id} post={removal} onClose={()=>setRemoval(null)} onConfirm={deletePost}/>;
+  if(id||creating) return <><PostEditor key={editorKey} id={id} destinations={destinations}
+    onDelete={setRemoval} removedCount={removedCount}
     templates={templates} canManageTemplates={canManageTemplates} onTemplateSaved={row=>setTemplates(list=>[...list.filter(item=>item.id!==row.id),row].sort((a,b)=>a.name.localeCompare(b.name,'ru')))} themeControl={themeControl} canManage={canManage} onManage={()=>setAccessOpen(true)} canPartners={canPartners} onPartners={()=>setPartnersOpen(true)}
     accessPanel={<>{accessOpen&&<WorkspaceAccess request={request} onClose={()=>setAccessOpen(false)} onChanged={refreshDestinations}/>}
       {partnersOpen&&<WorkspacePartners request={request} destinations={destinations} onClose={()=>setPartnersOpen(false)} onChanged={()=>refreshDestinations().catch(e=>setError(e.message))}/>}
@@ -100,8 +132,10 @@ export default function WorkspacePosts({onExit,themeControl}) {
     onDeliverySettings={()=>setDeliverySettings(true)}
     onBack={back} onCreated={newId=>{setId(newId);setCreating(false);setUrl(newId,true);}}
     onNew={()=>{setId(null);setCreating(true);setEditorKey(k=>k+1);setNewUrl();}}
-    onOpen={newId=>{setId(newId);setCreating(false);setEditorKey(k=>k+1);setUrl(newId);}}/>;
+    onOpen={newId=>{setId(newId);setCreating(false);setEditorKey(k=>k+1);setUrl(newId);}}/>{deleteDialog}</>;
   return <section className="workspace-posts">
+    {notice&&<p role="status" className="notice">{notice}</p>}
+    {deleteDialog}
     <div className="section-head"><div><small>FABER LAB / КОНТЕНТ</small><h2>Посты.</h2><p>Редактор, обложки и публикации.</p></div>
       <div className="post-list-actions">{canManage&&<button onClick={()=>setDeliverySettings(true)}>Настройки публикации</button>}
         {canManage&&<button onClick={()=>setAccessOpen(true)}>Доступ</button>}{canPartners&&<button onClick={()=>setPartnersOpen(true)}>Боты</button>}
@@ -126,19 +160,20 @@ export default function WorkspacePosts({onExit,themeControl}) {
       <select aria-label="Статус поста" value={filter} onChange={e=>setFilter(e.target.value)}>
         <option value="all">Все</option><option value="draft">Черновики</option><option value="published">Опубликованные</option>
       </select></div>
-    <div className="result-grid">{rows.map(r=><button className="result-card" key={r.id} onClick={()=>{setId(r.id);setCreating(false);setEditorKey(k=>k+1);setUrl(r.id);}}>
+    <div className="result-grid">{rows.map(r=><article className="post-list-card" key={r.id}><button className="result-card" onClick={()=>{setId(r.id);setCreating(false);setEditorKey(k=>k+1);setUrl(r.id);}}>
       {r.document.cover&&r.document.cover.mode!=='none'&&<img className="post-thumbnail" loading="lazy"
         src={r.document.cover.assetId?apiRoot+'media/'+r.document.cover.assetId:apiRoot+'posts/'+r.id+'/thumbnail'}
         onError={e=>{e.currentTarget.style.display='none';}} alt=""/>}
       <span className={'status '+(r.published?'done':'review')}>{r.published?'Опубликовано':'Черновик'}</span>
       <h3>{title(r.document)}</h3><small>{r.origin==='dot'?'Dot · ':''}{new Date(r.updated_at).toLocaleDateString('ru-RU')} · Открыть ↗</small>
-    </button>)}</div>
+    </button><button type="button" className="post-card-delete" title="Удалить пост"
+      aria-label={'Удалить пост «'+title(r.document)+'»'} onClick={()=>setRemoval(r)}><EditorIcon name="trash"/></button></article>)}</div>
     {!loading&&!rows.length&&<p>Постов пока нет. Создайте первый пост или поставьте задачу Dot.</p>}
     {cursor&&<button onClick={async()=>{try{const x=await request('posts?'+new URLSearchParams({search,status:filter,cursor}));setRows(old=>[...old,...x.rows]);setCursor(x.next);}catch(e){setError(e.message);}}}>Показать ещё</button>}
     </>}
   </section>;
 }
-function PostLibrary({active,onOpen,onNew,refresh,onClose}) {
+function PostLibrary({active,onOpen,onNew,refresh,onClose,onDelete}) {
   const [rows,setRows]=useState([]),[search,setSearch]=useState(''),[filter,setFilter]=useState('all');
   const [next,setNext]=useState(null),[error,setError]=useState('');
   const [archiveEnabled,setArchiveEnabled]=useState(false);
@@ -164,6 +199,7 @@ function PostLibrary({active,onOpen,onNew,refresh,onClose}) {
         <details><summary aria-label="Действия с постом">⋯</summary>
           <button onClick={async()=>{try{const {row}=await request('posts/'+r.id+'/library','POST',{pinned:!r.pinned});setRows(a=>a.map(x=>x.id===r.id?{...x,...row}:x));}catch(e){setError(e.message);}}}>
             {r.pinned?'Открепить':'Закрепить'}</button>
+          <button type="button" className="danger-action" onClick={()=>onDelete(r)}>Удалить пост</button>
           {archiveEnabled&&<button onClick={async()=>{try{await request('posts/'+r.id+'/library','POST',{archived:!r.archived});setRows(a=>a.filter(x=>x.id!==r.id));}catch(e){setError(e.message);}}}>
             {r.archived?'Восстановить':'В архив'}</button>}
         </details>
@@ -172,7 +208,7 @@ function PostLibrary({active,onOpen,onNew,refresh,onClose}) {
     {next&&<button onClick={async()=>{try{const x=await request('posts?'+new URLSearchParams({search,status:filter,cursor:next}));setRows(a=>[...a,...x.rows]);setNext(x.next);}catch(e){setError(e.message);}}}>Ещё</button>}
   </aside>;
 }
-function PostEditor({id:initialId,destinations,templates,canManageTemplates,onTemplateSaved,themeControl,canManage,onManage,canPartners,onPartners,onDeliverySettings,accessPanel,onBack,onCreated,onOpen,onNew}) {
+function PostEditor({id:initialId,destinations,templates,canManageTemplates,onTemplateSaved,onDelete,removedCount,themeControl,canManage,onManage,canPartners,onPartners,onDeliverySettings,accessPanel,onBack,onCreated,onOpen,onNew}) {
   const [doc,setDoc]=useState(emptyDocument),[ready,setReady]=useState(!initialId),[saveState,setSaveState]=useState(''),[error,setError]=useState('');
   const [mode,setMode]=useState('visual'),[preview,setPreview]=useState(null),[busy,setBusy]=useState(false),[suggested,setSuggested]=useState(null);
   const [published,setPublished]=useState(false),[deliveries,setDeliveries]=useState([]);
@@ -346,6 +382,25 @@ function PostEditor({id:initialId,destinations,templates,canManageTemplates,onTe
     return ()=>{live=false;clearInterval(timer);};
   },[origin,doc.cover.mode,doc.cover.assetId]);
   async function leave(){try{await save();callbacks.current.onBack();}catch{}}
+  function removeCurrent(){
+    const s=state.current;
+    if(!s.id)return;
+    setSettingsOpen(false);setActionAnchor(null);
+    onDelete({
+      id:s.id,title:title(s.doc),published,
+      scheduled:schedules.some(schedule=>schedule.status==='scheduled'),
+      prepare:async()=>{
+        clearTimeout(timer.current);
+        if(s.queue)await s.queue;
+        return s.revision;
+      },
+      resume:()=>{
+        if(!s.conflict&&(sourceState.current.dirty||JSON.stringify(s.doc)!==s.saved))
+          timer.current=setTimeout(()=>save().catch(()=>{}),800);
+      }
+    });
+  }
+
   function field(key,value){change({...state.current.doc,[key]:value});}
   async function selectTarget(target){
     const s=state.current,workspace=destinations.find(d=>d.id===target)?.workspaceId||null;
@@ -518,7 +573,8 @@ function PostEditor({id:initialId,destinations,templates,canManageTemplates,onTe
     })}/>;
   if(!ready)return <section>{error?<p role="alert">{error}</p>:'Открываем пост…'} <button onClick={onBack}>← Посты</button></section>;
   return <section className="post-editor post-editor-fullscreen workspace-editor-shell">
-    {libraryOpen&&<PostLibrary active={state.current.id} refresh={saveState} onClose={()=>setLibraryOpen(false)}
+    {libraryOpen&&<PostLibrary active={state.current.id} refresh={saveState+':'+removedCount} onClose={()=>setLibraryOpen(false)}
+      onDelete={row=>row.id===state.current.id?removeCurrent():onDelete(row)}
       onOpen={id=>{if(id!==state.current.id)act(async()=>{await save();onOpen(id);});}}
       onNew={()=>act(async()=>{await save();onNew();})}/>}
     <main className="workspace-editor-main">
@@ -537,6 +593,7 @@ function PostEditor({id:initialId,destinations,templates,canManageTemplates,onTe
           <button type="button" disabled={publicationDisabled} onClick={()=>{setActionAnchor(null);act(check);}}>Публикация</button>
           {canManage&&<><button type="button" onClick={()=>{setActionAnchor(null);onManage();}}>Доступ</button><button type="button" onClick={()=>{setActionAnchor(null);onDeliverySettings();}}>Доставка</button></>}
           {canPartners&&<button type="button" onClick={()=>{setActionAnchor(null);onPartners();}}>Боты</button>}
+          {state.current.id&&<button type="button" className="danger-action" disabled={busy} onClick={removeCurrent}>Удалить пост</button>}
         </div>
       </EditorPopover>}
     </div>
@@ -646,6 +703,10 @@ function PostEditor({id:initialId,destinations,templates,canManageTemplates,onTe
         </div>)}
         <button onClick={()=>field('buttons',[...doc.buttons,{text:'Кнопка',url:'https://',row:doc.buttons.length}])}>＋ Кнопка</button>
         {['silent','protect','linkPreview'].map(k=><label className="check" key={k}><input type="checkbox" checked={!!doc.options[k]} onChange={e=>field('options',{...doc.options,[k]:e.target.checked})}/>{k==='silent'?'Без звука':k==='protect'?'Защитить от пересылки':'Карточка ссылки'}</label>)}
+        {state.current.id&&<div className="post-removal">
+          <button type="button" className="danger-action" disabled={busy} onClick={removeCurrent}><EditorIcon name="trash"/> Удалить пост</button>
+        </div>}
+
       </div></aside></div>
     {preview&&<WorkspaceDialog title="Проверка публикации" onClose={()=>setPreview(null)} size="wide" className="publication-review">
       <PostPreview document={doc} target={preview.target}

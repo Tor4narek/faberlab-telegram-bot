@@ -2,7 +2,7 @@ CREATE TABLE IF NOT EXISTS workspace_posts (
  id uuid PRIMARY KEY, origin text NOT NULL CHECK(origin IN ('manual','dot','legacy')),
  source_id uuid, source_revision integer, revision integer NOT NULL DEFAULT 1,
  document jsonb NOT NULL, suggested jsonb, modified boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now(),
- updated_at timestamptz NOT NULL DEFAULT now(), UNIQUE(origin,source_id)
+ updated_at timestamptz NOT NULL DEFAULT now(), removed_at timestamptz, UNIQUE(origin,source_id)
 );
 CREATE INDEX IF NOT EXISTS workspace_posts_updated_idx ON workspace_posts(updated_at DESC,id DESC);
 CREATE TABLE IF NOT EXISTS workspace_post_versions (
