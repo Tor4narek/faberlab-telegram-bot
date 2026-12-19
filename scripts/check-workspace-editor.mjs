@@ -98,7 +98,7 @@ try{
   for(const viewport of [{width:1600,height:1000},{width:1024,height:768},{width:390,height:844}]){
     await page.setViewportSize(viewport);
     const toolbar=page.locator('.block-toolbar');
-    for(const label of ['Применить шаблон','Версия текста','Тип блока']){
+    for(const label of ['Применить шаблон','Тип блока']){
       const arrow=await page.getByLabel(label,{exact:true}).evaluate(el=>{
         const style=getComputedStyle(el);
         return {appearance:style.appearance, image:style.backgroundImage, padding:parseFloat(style.paddingInlineEnd)};
@@ -474,29 +474,19 @@ try{
   await page.reload();await page.getByRole('heading',{name:'Посты.'}).waitFor();
   await page.getByRole('button',{name:/Новый пост/}).click();
   await page.getByRole('button',{name:'Markdown',exact:true}).click();
-  const source=markdown(),variants=page.getByLabel('Версия текста');
+  assert.equal(await page.getByLabel('Версия текста').count(),0);
   await fillMarkdown('Текст для всех каналов');
-  await variants.selectOption('telegram');
-  assert.match(await source.innerText(),/Текст для всех каналов/);
-  await fillMarkdown('Текст для Telegram');
-  await variants.selectOption('telegram:-1001');
-  assert.match(await readMarkdown(),/Текст для Telegram/);
-  await fillMarkdown('Текст для тестового канала');
-  await variants.selectOption('base');
-  assert.match(await readMarkdown(),/Текст для всех каналов/);
   await page.getByRole('button',{name:'Сохранить',exact:true}).click();
   await page.getByText('Сохранено',{exact:true}).waitFor();
-  const versioned=[...rows.values()].at(-1).document;
-  assert.match(versioned.markdown,/Текст для всех каналов/);
-  assert.match(versioned.variants.telegram.markdown,/Текст для Telegram/);
-  assert.match(versioned.variants['telegram:-1001'].markdown,/Текст для тестового канала/);
+  const savedDocument=[...rows.values()].at(-1).document;
+  assert.match(savedDocument.markdown,/Текст для всех каналов/);
+  assert.deepEqual(savedDocument.variants,{});
   await page.getByRole('button',{name:'Визуально',exact:true}).click();
   await selectPhoto(()=>page.getByRole('toolbar').getByRole('button',{name:'Файл',exact:true}).click());
   const document=page.locator('.block-editor .document-attachment');
   await document.waitFor();
   assert.equal(await document.getAttribute('download'),'sample.png');
   assert.match(await document.innerText(),/68 Б/);
-  await variants.selectOption('telegram:-1001');
   await page.getByRole('button',{name:/Блоки/}).click();
   await command('Сворачиваемый блок').click();
   const inside=page.locator('.block-container.details .block-nested [data-inline-editor]');

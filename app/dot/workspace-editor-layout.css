@@ -107,7 +107,7 @@
   .workspace-editor-shell .post-editor-head .desktop-editor-actions { display: none; }
   .workspace-editor-shell .post-editor-head .mobile-editor-actions { display: inline-flex; }
   .workspace-editor-shell .post-editor-tools {gap:var(--ws-space-2);}
-  .editor-document-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;}
+  .editor-document-options {width:100%;}
   .workspace-editor-shell .editor-document-options select {width:100%;}
   .editor-view-options {width:100%;}
   .workspace-editor-shell .editor-view-options button {flex:1 1 auto;}

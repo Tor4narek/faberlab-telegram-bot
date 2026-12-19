@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { emptyDocument, compileDocument } from '../../lib/post-document.mjs';
+import { emptyDocument, useMainPostText } from '../../lib/post-document.mjs';
 import { importMarkdown, exportMarkdown, plainInline } from '../../lib/post-blocks.mjs';
 import { materializePostSignature, expandPostTemplate } from '../../lib/post-inline-signature.mjs';
 import { uploadMedia } from './media-client';
@@ -28,8 +28,6 @@ async function request(path,method='GET',body,headers={}) {
   return data;
 }
 const upload=(file,options)=>uploadMedia(file,options);
-const variantOverride=(document,key)=>document.variants[key]||document.variants[key.split(':')[0]];
-const variantBody=(document,key)=>key==='base'?document:variantOverride(document,key)||document;
 const title=doc=>doc.title||((doc.blockDocument?.blocks||[]).map(b=>plainInline(b.text||b.summary)).find(x=>x.trim())||
   (doc.markdown||'').split('\n').find(x=>x.trim()&&!x.startsWith('<!--'))?.replace(/^[#*\s]+/,'')||'Без названия').slice(0,100);
 function setUrl(id,replace=false) {
@@ -148,13 +146,13 @@ function PostLibrary({active,onOpen,onNew,refresh,onClose}) {
 }
 function PostEditor({id:initialId,destinations,templates,themeControl,canManage,onManage,canPartners,onPartners,onDeliverySettings,accessPanel,onBack,onCreated,onOpen,onNew}) {
   const [doc,setDoc]=useState(emptyDocument),[ready,setReady]=useState(!initialId),[saveState,setSaveState]=useState(''),[error,setError]=useState('');
-  const [mode,setMode]=useState('visual'),[variant,setVariant]=useState('base'),[preview,setPreview]=useState(null),[busy,setBusy]=useState(false),[suggested,setSuggested]=useState(null);
-  const [published,setPublished]=useState(false),[deliveries,setDeliveries]=useState([]),[editingPublished,setEditingPublished]=useState(false);
+  const [mode,setMode]=useState('visual'),[preview,setPreview]=useState(null),[busy,setBusy]=useState(false),[suggested,setSuggested]=useState(null);
+  const [published,setPublished]=useState(false),[deliveries,setDeliveries]=useState([]);
   const [schedules,setSchedules]=useState([]),[operations,setOperations]=useState([]),[scheduleEdit,setScheduleEdit]=useState(null);
   const [scheduleForm,setScheduleForm]=useState(null);
   const [deliveryConfirmation,setDeliveryConfirmation]=useState(null);
   const [recovery,setRecovery]=useState(null);
-  const [conflict,setConflict]=useState(null),[otherTarget,setOtherTarget]=useState(''),[viewTarget,setViewTarget]=useState('');
+  const [conflict,setConflict]=useState(null),[viewTarget,setViewTarget]=useState('');
   const [pendingDelivery,setPendingDelivery]=useState(null);
   const [blockIssues,setBlockIssues]=useState([]);
   const [blockFocus,setBlockFocus]=useState(null);
@@ -163,13 +161,13 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
   const [canvasView,setCanvasView]=useState('edit');
   const [libraryOpen,setLibraryOpen]=useState(false),[sourceDraft,setSourceDraft]=useState(''),[sourceDirty,setSourceDirty]=useState(false);
   const [editorVersion,setEditorVersion]=useState(0);
-  const sourceState=useRef({dirty:false,text:'',variant:'base'});
+  const sourceState=useRef({dirty:false,text:''});
   const recoveryKey=id=>'faber-workspace-recovery:'+ (id||'new');
   function persistLocal(document=state.current.doc){
     const s=state.current;
     const source=sourceState.current;
     try{localStorage.setItem(recoveryKey(s.id),JSON.stringify({revision:s.revision,document,source:source.dirty?source.text:null,
-      sourceVariant:source.variant,at:Date.now()}));}
+      at:Date.now()}));}
     catch{}
   }
   useEffect(()=>{
@@ -221,13 +219,17 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
   },[]);
   async function save(force=false) {
     if(sourceState.current.dirty){
-      try {setMarkdown(sourceState.current.text,sourceState.current.variant);sourceState.current.dirty=false;setSourceDirty(false);}
+      try {setMarkdown(sourceState.current.text);sourceState.current.dirty=false;setSourceDirty(false);}
       catch(e){setError('Проверьте Markdown. '+e.message);throw e;}
     }
     const s=state.current;
     if(s.conflict)throw Error('Сначала разрешите конфликт версий');
     if(s.queue)return s.queue;
     if(!force&&!s.id&&JSON.stringify(s.doc)===JSON.stringify(emptyDocument()))return null;
+    if(force||JSON.stringify(s.doc)!==s.saved){
+      const document=useMainPostText(s.doc);
+      if(document!==s.doc){s.doc=document;setDoc(document);}
+    }
     const run=async()=>{
       while(force||JSON.stringify(s.doc)!==s.saved){
         force=false;
@@ -285,7 +287,7 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
         if(!live)return;
         if(row.status==='sent'){
           setDeliveries(old=>[row,...old.filter(d=>d.id!==row.id)]);
-          setViewTarget(row.target);setPublished(true);setEditingPublished(false);
+          setViewTarget(row.target);setPublished(true);
           setSaveState('Опубликовано');setPendingDelivery(null);return;
         }
         if(row.status==='unknown'||row.status==='rejected'){
@@ -319,15 +321,13 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
   async function selectTarget(target){
     const s=state.current,workspace=destinations.find(d=>d.id===target)?.workspaceId||null;
     if(s.id&&workspace!==(s.workspaceId||null)){
-      if(!target||!window.confirm('Создать копию поста в другом пространстве? Настройки вариантов будут сброшены.'))return;
+      if(!target||!window.confirm('Создать копию поста в другом пространстве?'))return;
       await save();
       const {row}=await request('posts','POST',{document:{...s.doc,target,variants:{}},requestKey:crypto.randomUUID()});
       onOpen(row.id);return;
     }
     if(mode==='source'&&!applySource())return;
     field('target',target);
-    setVariant('base');
-    if(mode==='source')loadSource('base');
   }
   function applyTemplate(id) {
     const raw=templates.find(t=>t.id===id)?.data;
@@ -341,56 +341,38 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
     change({...emptyDocument(),markdown,
       target:template.channel?'telegram:'+template.channel:state.current.doc.target,
       cover:{mode:template.cover==='faber'?'faber':'none'}});
-    loadSource('base');
-    setVariant('base');setEditorVersion(k=>k+1);setMode('visual');setCanvasView('edit');
+    loadSource();
+    setEditorVersion(k=>k+1);setMode('visual');setCanvasView('edit');
   }
-  const activeBody=variantBody(doc,variant),markdown=activeBody.markdown;
-  const publishTarget=doc.target||viewTarget||'base';
-  const publishBody=variantBody(doc,publishTarget);
-  const publishOverride=variantOverride(doc,publishTarget);
-  const draftMatchesTarget=sourceState.current.variant===(publishOverride?(doc.variants[publishTarget]?publishTarget:publishTarget.split(':')[0]):'base');
+  const markdown=doc.markdown;
   const publicationDisabled=busy||!!pendingDelivery||
-    (!publishBody.markdown.trim()&&doc.cover.mode==='none'&&!(sourceDirty&&draftMatchesTarget&&sourceDraft.trim()));
-  const platforms=[...new Set(destinations.map(d=>d.platform))];
-  const platformLabels={telegram:'Telegram',threads:'Threads'};
-  function chooseVariant(value){
-    if(mode==='source'&&!applySource())return;
-    setVariant(value);setPreview(null);
-    setBlockIssues([]);setBlockFocus(null);
-    if(mode==='source')loadSource(value);
-    if(value==='base')return;
-    const destination=destinations.find(d=>d.id===value)||destinations.find(d=>d.platform===value);
-    if(destination&&doc.target!==destination.id)field('target',destination.id);
-  }
-  function setMarkdown(value,key) {
-    const current=state.current.doc;
-    const parsed=importMarkdown(value),next={markdown:exportMarkdown(parsed),blockDocument:parsed};
-    change(key==='base'?{...current,...next}:{...current,variants:{...current.variants,[key]:{...variantOverride(current,key),...next}}});
+    (!markdown.trim()&&doc.cover.mode==='none'&&!(sourceDirty&&sourceDraft.trim()));
+  function setMarkdown(value) {
+    const parsed=importMarkdown(value);
+    change({...state.current.doc,markdown:exportMarkdown(parsed),blockDocument:parsed});
   }
   function setBlocks(blockDocument) {
-    const current=state.current.doc,next={blockDocument,markdown:exportMarkdown(blockDocument)};
-    const stored=variantOverride(current,variant);
-    change(variant==='base'?{...current,...next}:{...current,variants:{...current.variants,[variant]:{...stored,...next}}});
+    change({...state.current.doc,blockDocument,markdown:exportMarkdown(blockDocument)});
   }
-  function loadSource(key){
-    const body=variantBody(state.current.doc,key);
+  function loadSource(){
+    const body=state.current.doc;
     const text=body.blockDocument?exportMarkdown(body.blockDocument):body.markdown;
-    sourceState.current={dirty:false,text,variant:key};setSourceDraft(text);setSourceDirty(false);
+    sourceState.current={dirty:false,text};setSourceDraft(text);setSourceDirty(false);
   }
   function enterSource(){
-    loadSource(variant);setMode('source');setCanvasView('edit');
+    loadSource();setMode('source');setCanvasView('edit');
   }
   function applySource(){
     try {
       const source=sourceState.current;
-      if(source.dirty){setMarkdown(source.text,source.variant);source.dirty=false;setSourceDirty(false);setEditorVersion(k=>k+1);}
+      if(source.dirty){setMarkdown(source.text);source.dirty=false;setSourceDirty(false);setEditorVersion(k=>k+1);}
       setError('');return true;
     }
     catch(e){setError('Проверьте Markdown. '+e.message);return false;}
   }
   function showVisual(){
     if(mode==='source'&&!applySource())return;
-    try{if(mode!=='source'&&!activeBody.blockDocument)importMarkdown(markdown);setError('');setMode('visual');}
+    try{if(mode!=='source'&&!doc.blockDocument)importMarkdown(markdown);setError('');setMode('visual');}
     catch(e){setError('Исправьте разметку перед переходом в визуальный режим. '+e.message);}
   }
   async function act(fn){setBusy(true);setError('');try{await fn();}catch(e){setError(e.message);}finally{setBusy(false);}}
@@ -405,12 +387,8 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
     return {...view,existingDelivery:existing?.id};
   }
   function openBlockIssue(blockId){
-    const target=preview.target,document=state.current.doc;
-    const platform=target.split(':')[0];
-    const version=document.variants[target]?target:document.variants[platform]?platform:'base';
     setBlockIssues(preview.plan.blockErrors||[]);
     setBlockFocus(blockId);
-    setVariant(version);
     setMode('visual');
     setCanvasView('edit');
     setPreview(null);
@@ -472,20 +450,10 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
     setConflict(null);setError('');
     if(useServer){
       s.doc=document;setDoc(document);setSaveState('Сохранено');setEditorVersion(k=>k+1);
-      loadSource(variant);
+      loadSource();
       try {localStorage.removeItem(recoveryKey(s.id));} catch {}
     }
     else {setSaveState('Изменено');save(true).catch(()=>{});}
-  }
-  function startOther(){
-    if(!otherTarget)return;
-    if(mode==='source'&&!applySource())return;
-    const current=state.current.doc;
-    change({...current,target:otherTarget,variants:{...current.variants,[otherTarget]:
-      current.variants[otherTarget]||{markdown:current.variants[otherTarget.split(':')[0]]?.markdown??current.markdown,
-        blockDocument:current.variants[otherTarget.split(':')[0]]?.blockDocument??current.blockDocument,includeFooter:true}}});
-    setVariant(otherTarget);setEditingPublished(true);
-    if(mode==='source')loadSource(otherTarget);
   }
   async function resolveDelivery(delivery,sent,reference='') {
     const s=state.current;
@@ -529,9 +497,8 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
       <button onClick={()=>{
         const s=state.current;s.doc=materializePostSignature(recovery.document);setDoc(s.doc);
         if(typeof recovery.source==='string'){
-          const recoveredVariant=recovery.sourceVariant||'base';
-          sourceState.current={dirty:true,text:recovery.source,variant:recoveredVariant};
-          setVariant(recoveredVariant);setSourceDraft(recovery.source);setSourceDirty(true);setMode('source');
+          sourceState.current={dirty:true,text:recovery.source};
+          setSourceDraft(recovery.source);setSourceDirty(true);setMode('source');
         }
         if(recovery.revision!==s.revision&&initialId){setConflict({document:JSON.parse(s.saved),revision:s.revision});s.conflict={document:JSON.parse(s.saved),revision:s.revision};}
         setRecovery(null);setEditorVersion(k=>k+1);setSaveState('Восстановлено');
@@ -576,20 +543,15 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
         const document=materializePostSignature(row.document);
         state.current.doc=document;state.current.saved=JSON.stringify(document);state.current.revision=row.revision;
         setDoc(document);setSuggested(null);setEditorVersion(k=>k+1);
-        if(mode==='source')loadSource(variant);
+        if(mode==='source')loadSource();
       }))}</div>}
     <div className="post-editor-grid"><div className="post-writing">
       <div className="post-editor-tools">
-        {!editingPublished&&<div className="editor-tool-group editor-document-options" role="group" aria-label="Варианты текста">
+        <div className="editor-tool-group editor-document-options">
           <select aria-label="Применить шаблон" value="" onChange={e=>applyTemplate(e.target.value)}>
             <option value="">Шаблон</option>{templates.map(t=><option key={t.id} value={t.id}>{t.data.name}</option>)}
           </select>
-          <select aria-label="Версия текста" value={variant} onChange={e=>chooseVariant(e.target.value)}>
-            <option value="base">Основной текст</option>
-            {platforms.map(p=><option key={p} value={p}>Версия {platformLabels[p]||p}</option>)}
-            {destinations.map(d=><option key={d.id} value={d.id}>Для канала {d.label}</option>)}
-          </select>
-        </div>}
+        </div>
         <div className="editor-tool-group editor-view-options" role="group" aria-label="Режим редактора">
           <button className={mode==='visual'&&canvasView==='edit'?'active':''} aria-pressed={mode==='visual'&&canvasView==='edit'} onClick={()=>{setCanvasView('edit');showVisual();}}>Визуально</button>
           <button className={mode==='source'&&canvasView==='edit'?'active':''} aria-pressed={mode==='source'&&canvasView==='edit'} onClick={()=>{if(mode!=='source')enterSource();else setCanvasView('edit');}}>Markdown</button>
@@ -598,24 +560,19 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
       </div>
       {canvasView==='edit'&&<div className="post-canvas">
       {doc.cover.mode!=='none'&&doc.cover.assetId&&!doc.cover.below&&<button type="button" className="canvas-cover" onClick={()=>setSettingsOpen(true)} title="Настроить обложку"><img src={apiRoot+'media/'+doc.cover.assetId} alt="Обложка поста"/><span>Изменить обложку</span></button>}
-      {mode==='visual'?<RichEditor key={variant+':'+editorVersion} markdown={markdown}
-        blockDocument={activeBody.blockDocument}
+      {mode==='visual'?<RichEditor key={editorVersion} markdown={markdown}
+        blockDocument={doc.blockDocument}
         onChange={setBlocks} upload={upload} workspaceId={destinations.find(d=>d.id===doc.target)?.workspaceId||null}
         canConvert={canManage||canPartners} onSettings={()=>setSettingsOpen(true)}
         blockIssues={blockIssues} focusedBlock={blockFocus}/>:
-        <><MarkdownEditor key={variant+':'+editorVersion} value={sourceDraft} onChange={text=>{
-          sourceState.current={dirty:true,text,variant};setSourceDraft(text);setSourceDirty(true);setSaveState('Изменено');persistLocal();
+        <><MarkdownEditor key={editorVersion} value={sourceDraft} onChange={text=>{
+          sourceState.current={dirty:true,text};setSourceDraft(text);setSourceDirty(true);setSaveState('Изменено');persistLocal();
           clearTimeout(timer.current);if(!state.current.conflict)timer.current=setTimeout(()=>save().catch(()=>{}),800);
         }}/>{sourceDirty&&<button onClick={applySource}>Применить Markdown</button>}</>}
-      {!editingPublished&&variant!=='base'&&doc.variants[variant]&&button('Использовать основной текст',async()=>{
-        if(mode==='source'&&!applySource())return;
-        const variants={...state.current.doc.variants};delete variants[variant];field('variants',variants);setVariant('base');
-        if(mode==='source')loadSource('base');
-      })}
       {doc.cover.mode!=='none'&&doc.cover.assetId&&doc.cover.below&&<button type="button" className="canvas-cover" onClick={()=>setSettingsOpen(true)}><img src={apiRoot+'media/'+doc.cover.assetId} alt="Обложка поста"/><span>Изменить обложку</span></button>}
       {doc.buttons.length>0&&<div className="canvas-buttons">{doc.buttons.map((b,i)=><button type="button" key={i} onClick={()=>setSettingsOpen(true)}>{b.text||'Кнопка'} ↗</button>)}</div>}
       </div>}
-      {canvasView==='preview'&&!preview&&<PostPreview document={doc} target={editingPublished?doc.target:variant==='base'?doc.target:variant} channelLabel={destinations.find(d=>d.id===doc.target)?.label}/>}
+      {canvasView==='preview'&&!preview&&<PostPreview document={useMainPostText(doc)} target={doc.target} channelLabel={destinations.find(d=>d.id===doc.target)?.label}/>}
     </div></div>
     </main>
     <div className={'post-drawer-layer '+(settingsOpen?'is-open':'')} aria-hidden={!settingsOpen} inert={!settingsOpen}>
@@ -623,9 +580,8 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
       <aside id="post-settings-drawer" className="post-drawer" aria-label="Настройки поста">
         <div className="post-drawer-head"><div><small>FABER LAB / ПОСТ</small><h2>Настройки</h2></div><button type="button" aria-label="Закрыть панель" onClick={()=>setSettingsOpen(false)}>✕</button></div>
       <div className="post-options">
-        {!editingPublished&&<label>Канал<select aria-label="Канал" value={doc.target} onChange={e=>{const target=e.target.value;act(()=>selectTarget(target));}}><option value="">Выберите площадку</option>
+        <label>Канал<select aria-label="Канал" value={doc.target} onChange={e=>{const target=e.target.value;act(()=>selectTarget(target));}}><option value="">Выберите площадку</option>
           {destinations.map(d=><option key={d.id} value={d.id}>{d.label}</option>)}</select></label>
-        }
         <label>Обложка<select aria-label="Обложка" value={doc.cover.mode} onChange={e=>field('cover',{...doc.cover,mode:e.target.value,assetId:null,screenshotId:null})}>
           <option value="none">Без обложки</option><option value="upload">Загрузить фото</option><option value="faber">Шаблон Faber Lab</option></select></label>
         {doc.cover.mode!=='none'&&<>

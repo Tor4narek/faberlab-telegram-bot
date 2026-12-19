@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyDocument, compileDocument, documentText } from '../lib/post-document.mjs';
+import { emptyDocument, compileDocument, documentText, useMainPostText } from '../lib/post-document.mjs';
 import { importMarkdown, plainInline } from '../lib/post-blocks.mjs';
 import { materializePostSignature, expandPostTemplate } from '../lib/post-inline-signature.mjs';
 
@@ -37,4 +37,17 @@ test('Unsupported old markup remains available in source mode', () => {
   assert.match(result.markdown,/<unknown>Текст<\/unknown>/);
   assert.match(result.markdown,/Подпись/);
   assert.equal(result.blockDocument,undefined);
+});
+
+test('single text is used on every destination without changing older revisions',()=>{
+  const legacy={...emptyDocument(),markdown:'Основной текст',variants:{
+    threads:{markdown:'Текст Threads'},'telegram:-1001':{markdown:'Текст канала'}
+  }};
+  const current=useMainPostText(legacy);
+  for(const [target,previous] of [['threads','Текст Threads'],['telegram:-1001','Текст канала']]){
+    assert.equal(compileDocument(current,target).text,'Основной текст');
+    assert.equal(documentText(current,target),'Основной текст');
+    assert.equal(compileDocument(legacy,target).text,previous);
+  }
+  assert.deepEqual(current.variants,legacy.variants);
 });
