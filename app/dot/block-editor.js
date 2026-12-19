@@ -938,8 +938,9 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
     {processing&&<Dialog title="Обработка медиа" onClose={closeProcessing}>
       {processing.url&&<img src={processing.url} alt="Результат удаления фона" style={{maxWidth:'100%',maxHeight:360}}/>}
       {processing.label&&<p role="status">{processing.label}</p>}
-      {['background','animation'].includes(processing.kind)&&<button onClick={applyProcessing}>Применить</button>}
-      <button onClick={closeProcessing}>Закрыть</button>
+      <DialogActions><button onClick={closeProcessing}>Закрыть</button>
+        {['background','animation'].includes(processing.kind)&&<button className="primary" onClick={applyProcessing}>Применить</button>}
+      </DialogActions>
     </Dialog>}
       {emojiMedia&&<MediaToEmoji block={emojiMedia} workspaceId={workspaceId} onClose={()=>setEmojiMedia(null)} onInsert={item=>{
         const next=copy(current.current),found=locations(next.blocks).find(x=>x.b.id===emojiMedia.id);

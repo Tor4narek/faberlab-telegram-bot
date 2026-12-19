@@ -14,7 +14,7 @@ import WorkspacePublicationSettings from './workspace-publication-settings';
 import FilePicker from './file-picker';
 import EditorIcon from './editor-icon';
 import EditorPopover from './editor-popover';
-import { WorkspaceDialog, DialogActions, WorkspaceLoading } from './workspace-ui';
+import { WorkspaceDialog, DialogActions, WorkspaceLoading, WorkspaceField } from './workspace-ui';
 import './workspace-posts.css';
 import './workspace-editor-layout.css';
 const RichEditor=dynamic(()=>import('./block-editor'),{ssr:false,loading:()=> <WorkspaceLoading>Загружаем редактор…</WorkspaceLoading>});
@@ -580,17 +580,21 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
       }))}</div>}
     <div className="post-editor-grid"><div className="post-writing">
       <div className="post-editor-tools">
-        {!editingPublished&&<select aria-label="Применить шаблон" value="" onChange={e=>applyTemplate(e.target.value)}>
-          <option value="">Шаблон</option>{templates.map(t=><option key={t.id} value={t.id}>{t.data.name}</option>)}
-        </select>}
-        {!editingPublished&&<select aria-label="Версия текста" value={variant} onChange={e=>chooseVariant(e.target.value)}>
-          <option value="base">Основной текст</option>
-          {platforms.map(p=><option key={p} value={p}>Версия {platformLabels[p]||p}</option>)}
-          {destinations.map(d=><option key={d.id} value={d.id}>Для канала {d.label}</option>)}</select>
-        }
-        <button className={mode==='visual'&&canvasView==='edit'?'active':''} onClick={()=>{setCanvasView('edit');showVisual();}}>Визуально</button>
-        <button className={mode==='source'&&canvasView==='edit'?'active':''} onClick={()=>{if(mode!=='source')enterSource();else setCanvasView('edit');}}>Markdown</button>
-        <button className={canvasView==='preview'?'active':''} onClick={()=>{if(mode==='source'&&!applySource())return;setCanvasView('preview');}}>Вид в Telegram</button>
+        {!editingPublished&&<div className="editor-tool-group editor-document-options" role="group" aria-label="Варианты текста">
+          <select aria-label="Применить шаблон" value="" onChange={e=>applyTemplate(e.target.value)}>
+            <option value="">Шаблон</option>{templates.map(t=><option key={t.id} value={t.id}>{t.data.name}</option>)}
+          </select>
+          <select aria-label="Версия текста" value={variant} onChange={e=>chooseVariant(e.target.value)}>
+            <option value="base">Основной текст</option>
+            {platforms.map(p=><option key={p} value={p}>Версия {platformLabels[p]||p}</option>)}
+            {destinations.map(d=><option key={d.id} value={d.id}>Для канала {d.label}</option>)}
+          </select>
+        </div>}
+        <div className="editor-tool-group editor-view-options" role="group" aria-label="Режим редактора">
+          <button className={mode==='visual'&&canvasView==='edit'?'active':''} aria-pressed={mode==='visual'&&canvasView==='edit'} onClick={()=>{setCanvasView('edit');showVisual();}}>Визуально</button>
+          <button className={mode==='source'&&canvasView==='edit'?'active':''} aria-pressed={mode==='source'&&canvasView==='edit'} onClick={()=>{if(mode!=='source')enterSource();else setCanvasView('edit');}}>Markdown</button>
+          <button className={canvasView==='preview'?'active':''} aria-pressed={canvasView==='preview'} onClick={()=>{if(mode==='source'&&!applySource())return;setCanvasView('preview');}}>Вид в Telegram</button>
+        </div>
       </div>
       {canvasView==='edit'&&<div className="post-canvas">
       {doc.cover.mode!=='none'&&doc.cover.assetId&&!doc.cover.below&&<button type="button" className="canvas-cover" onClick={()=>setSettingsOpen(true)} title="Настроить обложку"><img src={apiRoot+'media/'+doc.cover.assetId} alt="Обложка поста"/><span>Изменить обложку</span></button>}
@@ -670,7 +674,7 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
         {d.status==='unknown'&&<>{button('Уже опубликовано',()=>setDeliveryConfirmation({delivery:d,sent:true,reference:''}))}
           {button('Проверил, не отправлено',()=>setDeliveryConfirmation({delivery:d,sent:false,reference:''}))}</>}
       </div>)}
-      <button onClick={()=>setPreview(null)}>← Назад</button>
+      <DialogActions><button onClick={()=>setPreview(null)}>← Назад</button>
       {preview.testAvailable&&button('Проверить в Telegram',async()=>{
         if(!window.confirm('Отправить копию в настроенный тестовый канал?'))return;
         const s=state.current;
@@ -678,23 +682,25 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
         setSaveState('Тестовая копия отправлена');
       })}
       {!preview.existingDelivery&&<button disabled={busy||!!preview.plan.errors.length} onClick={()=>openSchedule()}>Запланировать</button>}
-      <button disabled={busy||!!preview.plan.errors.length} onClick={()=>act(publish)}>{preview.existingDelivery?'Обновить публикацию':'Подтвердить публикацию'}</button>
+      <button className="primary" disabled={busy||!!preview.plan.errors.length} onClick={()=>act(publish)}>{preview.existingDelivery?'Обновить публикацию':'Подтвердить публикацию'}</button></DialogActions>
     </WorkspaceDialog>}
     {scheduleForm&&<WorkspaceDialog title="Расписание публикации" onClose={()=>{setScheduleForm(null);setScheduleEdit(null);}}>
       <h3>{scheduleEdit?'Перенести публикацию':'Запланировать публикацию'}</h3>
-      <label>Дата и время<input type="datetime-local" value={scheduleForm.date} onChange={e=>setScheduleForm({...scheduleForm,date:e.target.value})}/></label>
-      <label>Часовой пояс<input value={scheduleForm.zone} onChange={e=>setScheduleForm({...scheduleForm,zone:e.target.value})}/></label>
+      <WorkspaceField label="Дата и время" type="datetime-local" value={scheduleForm.date} onChange={date=>setScheduleForm({...scheduleForm,date})}/>
+      <WorkspaceField label="Часовой пояс" value={scheduleForm.zone} onChange={zone=>setScheduleForm({...scheduleForm,zone})}/>
       <p>Будет отправлена сохранённая версия {state.current.revision}.</p>
       {error&&<p role="alert" className="error">{error}</p>}
-      {button('Сохранить расписание',saveSchedule)} <button onClick={()=>{setScheduleForm(null);setScheduleEdit(null);}}>Отмена</button>
+      <DialogActions><button onClick={()=>{setScheduleForm(null);setScheduleEdit(null);}}>Отмена</button><button className="primary" disabled={busy} onClick={()=>act(saveSchedule)}>Сохранить расписание</button></DialogActions>
     </WorkspaceDialog>}
     {deliveryConfirmation&&<WorkspaceDialog title="Проверка отправки" onClose={()=>{setDeliveryConfirmation(null);setError('');}}>
       <p>{deliveryConfirmation.sent?'Откройте канал и укажите ссылку на сообщение или его ID.':'Убедитесь, что сообщения нет в канале. После подтверждения можно будет отправить пост снова.'}</p>
-      {deliveryConfirmation.sent&&<label>Ссылка или ID сообщения<input autoFocus value={deliveryConfirmation.reference}
-        placeholder="https://t.me/…" onChange={e=>setDeliveryConfirmation({...deliveryConfirmation,reference:e.target.value})}/></label>}
+      {deliveryConfirmation.sent&&<WorkspaceField label="Ссылка или ID сообщения" data-autofocus value={deliveryConfirmation.reference}
+        placeholder="https://t.me/…" onChange={reference=>setDeliveryConfirmation({...deliveryConfirmation,reference})}/>}
       {error&&<p role="alert" className="error">{error}</p>}
-      {button('Подтвердить',()=>resolveDelivery(deliveryConfirmation.delivery,deliveryConfirmation.sent,deliveryConfirmation.reference))}
-      <button onClick={()=>{setDeliveryConfirmation(null);setError('');}}>Отмена</button>
+      <DialogActions>
+        <button onClick={()=>{setDeliveryConfirmation(null);setError('');}}>Отмена</button>
+        <button className="primary" disabled={busy} onClick={()=>act(()=>resolveDelivery(deliveryConfirmation.delivery,deliveryConfirmation.sent,deliveryConfirmation.reference))}>Подтвердить</button>
+      </DialogActions>
     </WorkspaceDialog>}
     {accessPanel}
   </section>;

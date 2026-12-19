@@ -5,8 +5,14 @@
   --ws-accent:var(--lime,#a0db0d); --ws-radius:12px; --ws-control:8px;
   --ws-space-1:4px; --ws-space-2:8px; --ws-space-3:12px; --ws-space-4:16px;
   --ws-control-height:36px;
+  --ws-font:Manrope,Arial,sans-serif;
+  --ws-body-size:14px; --ws-label-size:13px;
+  --ws-select-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a4a9a1' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
 }
-html[data-workspace-theme="light"] {color-scheme:light;}
+html[data-workspace-theme="light"] {
+  color-scheme:light;
+  --ws-select-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23596454' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+}
 html[data-workspace-theme="dark"] {color-scheme:dark;}
 
 /* Shared native controls also apply inside portals outside the board. */
@@ -19,33 +25,39 @@ html[data-workspace-theme="dark"] {color-scheme:dark;}
   outline:2px solid var(--ws-accent); outline-offset:2px;
 }
 :where(.dot-board,.workspace-ui) :is(input[type=checkbox],input[type=radio]) {accent-color:var(--ws-accent);}
-.workspace-ui {color:var(--ws-text);font:14px/1.45 Manrope,Arial,sans-serif;}
+.workspace-ui {color:var(--ws-text);font:var(--ws-body-size)/1.5 var(--ws-font);}
 .ws-dialog-backdrop {
   position:fixed; inset:0; z-index:100; display:grid; place-items:center;
   padding:var(--ws-space-3); background:#0009;
 }
 .workspace-ui .ws-dialog {
   box-sizing:border-box; width:min(420px,100%); max-height:calc(100dvh - 24px);
-  overflow:auto; overscroll-behavior:contain; padding:var(--ws-space-4);
+  overflow:auto; overscroll-behavior:contain; padding:20px; overflow-wrap:anywhere;
   border:1px solid var(--ws-line); border-radius:var(--ws-radius);
   background:var(--ws-raised); color:var(--ws-text); box-shadow:0 16px 40px #0006;
 }
 .workspace-ui .ws-dialog-wide,.workspace-ui .map-dialog {width:min(600px,100%);}
-.workspace-ui .ws-dialog-header {display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 16px;}
-.workspace-ui .ws-dialog-header strong {font-size:16px;line-height:1.3;}
-.workspace-ui .ws-dialog :is(h2,h3) {font-size:16px;line-height:1.35;margin:12px 0;}
-.workspace-ui .ws-dialog :is(input:not([type=checkbox]):not([type=radio]),select,textarea) {
+.workspace-ui .ws-dialog-header {
+  display:flex; align-items:center; justify-content:space-between;
+  gap:var(--ws-space-3); margin:0 0 var(--ws-space-4);
+}
+.workspace-ui .ws-dialog-header h2 {font-size:18px;line-height:1.3;margin:0;}
+.workspace-ui .ws-dialog h3 {font-size:15px;line-height:1.35;margin:var(--ws-space-4) 0 var(--ws-space-2);}
+.workspace-ui .ws-dialog p {margin:var(--ws-space-2) 0;}
+.workspace-ui .ws-dialog form + form {margin-top:var(--ws-space-4);}
+.workspace-ui .ws-dialog form > button {margin-top:var(--ws-space-1);}
+.workspace-ui .ws-dialog :is(input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]):not([type=hidden]),select,textarea) {
   box-sizing:border-box; width:100%; min-width:0; min-height:var(--ws-control-height);
   padding:8px 10px; margin:0; background-color:var(--ws-surface); color:var(--ws-text);
   border:1px solid var(--ws-line); border-radius:var(--ws-control); font:inherit;
 }
 .workspace-ui .ws-dialog textarea {min-height:80px;resize:vertical;}
-.workspace-ui .ws-dialog select {padding-right:30px;}
 .workspace-ui .ws-dialog option {background:var(--ws-surface);color:var(--ws-text);}
-.workspace-ui .ws-dialog :is(label,.rich-dialog-field),.ws-field {
+.workspace-ui .ws-dialog :is(label,.rich-dialog-field),.dot-board .ws-field {
   display:grid; gap:var(--ws-space-1); margin:var(--ws-space-2) 0;
-  color:var(--ws-muted); font-size:13px;
+  color:var(--ws-muted); font-size:var(--ws-label-size);
 }
+.dot-board .ws-field :is(input,textarea,select) {margin:0;}
 .workspace-ui .ws-dialog label:has(input[type=checkbox]) {display:flex;align-items:center;gap:8px;}
 .workspace-ui .ws-dialog button {
   display:inline-flex; align-items:center; justify-content:center; gap:6px; width:auto;
@@ -56,9 +68,9 @@ html[data-workspace-theme="dark"] {color-scheme:dark;}
 .workspace-ui .ws-dialog button:hover {border-color:var(--ws-muted);transform:none;}
 .workspace-ui .ws-dialog button:disabled {opacity:.45;cursor:default;}
 .workspace-ui .ws-dialog button.primary {background:var(--ws-accent);color:var(--ws-surface);border-color:transparent;font-weight:700;}
-.workspace-ui .ws-dialog .ws-dialog-close {width:32px;min-height:32px;padding:0;border:0;font-size:20px;}
-.ws-dialog-actions {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px;}
-.ws-loading {display:flex;align-items:center;gap:8px;padding:16px;color:var(--ws-muted);font:14px/1.5 Manrope,Arial,sans-serif;}
+.workspace-ui .ws-dialog .ws-dialog-close {flex:none;width:32px;min-height:32px;padding:0;border:0;font-size:20px;}
+.ws-dialog-actions {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--ws-space-2);margin-top:var(--ws-space-4);}
+.ws-loading {display:flex;align-items:center;gap:8px;padding:16px;color:var(--ws-muted);font:var(--ws-body-size)/1.5 var(--ws-font);}
 .ws-loading-indicator {width:14px;height:14px;border:2px solid var(--ws-line);border-top-color:var(--ws-accent);border-radius:50%;animation:ws-spin .8s linear infinite;}
 @keyframes ws-spin {to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce) {.ws-loading-indicator{animation:none;}}
@@ -75,7 +87,32 @@ html[data-workspace-theme="dark"] {color-scheme:dark;}
 .workspace-ui .ws-dialog .connection {border-color:var(--ws-line);}
 .workspace-ui .ws-dialog fieldset {border:1px solid var(--ws-line);border-radius:var(--ws-control);}
 .workspace-ui .publication-review .ws-dialog-header {margin-bottom:8px;}
-.workspace-ui .publication-review > button {margin:4px 4px 0 0;}
-.workspace-ui .publication-review > button:last-child {background:var(--ws-accent);color:var(--ws-surface);border-color:transparent;font-weight:700;}
 .workspace-ui .ws-dialog .error {color:#ff8cae;}
 html[data-workspace-theme="light"] .workspace-ui .ws-dialog .error {color:#a30039;}
+
+
+/* Keep the native keyboard behavior and use the same inset arrow on every surface. */
+:is(.dot-board,.workspace-ui,.editor-popover) select:not([multiple]):not([size]) {
+  appearance:none;
+  padding-inline-end:36px;
+  background-image:var(--ws-select-icon);
+  background-repeat:no-repeat;
+  background-position:right 10px center;
+  background-size:16px;
+  text-overflow:ellipsis;
+}
+:where(.dot-board,.workspace-ui,.editor-popover) option {
+  background:var(--ws-surface);
+  color:var(--ws-text);
+}
+@media (forced-colors:active) {
+  :is(.dot-board,.workspace-ui,.editor-popover) select:not([multiple]):not([size]) {
+    appearance:auto;
+    padding-inline-end:8px;
+    background-image:none;
+  }
+}
+@media (max-width:480px) {
+  .workspace-ui .ws-dialog {padding:var(--ws-space-4);}
+  .ws-dialog-actions > button {flex:1 1 auto;}
+}

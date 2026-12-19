@@ -31,6 +31,7 @@ await page.route('https://tile.openstreetmap.org/**',route=>route.fulfill({body:
 await page.route('**/api/**',async route=>{
   const req=route.request(),path=new URL(req.url()).pathname,reply=(json,status=200)=>route.fulfill({json,status});
   if(path==='/api/dot/me')return reply({role:'editor'});
+  if(path==='/api/dot/settings')return reply({telegram:{configured:true},mail:{},threads:{}});
   if(path.startsWith('/api/dot/'))return reply({rows:[]});
   if(path.endsWith('/auth/config'))return reply({telegramLogin:false});
   if(path.endsWith('/access')){
@@ -77,6 +78,17 @@ await page.route('**/api/**',async route=>{
 });
 try{
   await page.goto(process.env.TEST_URL||'http://localhost:3210/dot');
+  const navigation=page.getByRole('navigation',{name:'Разделы Workspace'});
+  for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
+    await page.setViewportSize(viewport);
+    for(const [menu,heading] of [['Канбан','В работе.'],['Шаблоны','Шаблоны'],['Компании','Компании.'],['Настройки','Настройки.']]){
+      await navigation.getByRole('button',{name:new RegExp(menu)}).click();
+      await page.getByRole('heading',{name:heading,exact:true}).waitFor();
+      const bounds=await page.evaluate(()=>({width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth}));
+      assert.ok(bounds.scrollWidth<=bounds.width+1,menu+' выходит за ширину окна');
+    }
+  }
+  await page.setViewportSize({width:1600,height:1000});
   await page.getByRole('navigation',{name:'Разделы Workspace'}).getByRole('button',{name:/Посты/}).click();
   await page.getByRole('heading',{name:'Посты.'}).waitFor();
   assert.equal(await page.locator('.block-editor').count(),0,'Список должен открываться первым');
@@ -86,6 +98,16 @@ try{
   for(const viewport of [{width:1600,height:1000},{width:1024,height:768},{width:390,height:844}]){
     await page.setViewportSize(viewport);
     const toolbar=page.locator('.block-toolbar');
+    for(const label of ['Применить шаблон','Версия текста','Тип блока']){
+      const arrow=await page.getByLabel(label,{exact:true}).evaluate(el=>{
+        const style=getComputedStyle(el);
+        return {appearance:style.appearance, image:style.backgroundImage, padding:parseFloat(style.paddingInlineEnd)};
+      });
+      assert.equal(arrow.appearance,'none');
+      assert.notEqual(arrow.image,'none');
+      assert.ok(arrow.padding>=30,'Недостаточно места для стрелки: '+label);
+    }
+
     const dimensions=await toolbar.evaluate(el=>({width:el.clientWidth,scrollWidth:el.scrollWidth,height:el.clientHeight,scrollHeight:el.scrollHeight}));
     assert.ok(dimensions.scrollWidth<=dimensions.width+1,'Горизонтальный скролл панели '+JSON.stringify(viewport));
     assert.ok(dimensions.scrollHeight<=dimensions.height+1,'Вертикальный скролл панели '+JSON.stringify(viewport));
@@ -206,6 +228,15 @@ try{
           assert.notEqual(color,'rgb(255, 255, 255)','Белое поле в тёмном диалоге');
         }
         assert.equal(await dialog.evaluate(el=>getComputedStyle(el).colorScheme),'dark');
+        await page.setViewportSize({width:390,height:650});
+        const box=await dialog.boundingBox();
+        assert.ok(box&&box.x>=8&&box.x+box.width<=382&&box.y>=8&&box.y+box.height<=642,'Диалог выходит за экран');
+        if(screenshots)await page.screenshot({path:join(screenshots,'dialog-'+entry.key+'.png')});
+        await dialog.getByRole('button',{name:'Вставить',exact:true}).focus();
+        await page.keyboard.press('Tab');
+        assert.equal(await dialog.getByRole('button',{name:'Закрыть',exact:true}).evaluate(el=>el===document.activeElement),true,'Tab вышел за пределы диалога');
+        await page.setViewportSize({width:1600,height:1000});
+
       }
 
       if(entry.key==='inlineButton')await dialog.getByLabel('Ссылка').fill('https://example.com/');

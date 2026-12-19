@@ -1,7 +1,6 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { WorkspaceDialog as Dialog } from './workspace-ui';
-export { WorkspaceDialog as Dialog } from './workspace-ui';
+import { WorkspaceDialog as Dialog, DialogActions, WorkspaceField } from './workspace-ui';
 import katex from 'katex';
 import { richButtonLink } from '../../lib/post-blocks.mjs';
 import { mapPoint, mapCoordinates, mapTiles, MAX_LATITUDE } from '../../lib/map-viewport.mjs';
@@ -38,7 +37,7 @@ export function MathBlock({block:b, change}) {
       <textarea data-autofocus aria-label="Код формулы" placeholder="E = mc^2" value={value} onChange={e=>setValue(e.target.value)}/>
       {value&&<MathPreview expression={value}/>}
       <small>{'Например: x^2, \\frac{a}{b}, \\sqrt{x}'}</small>
-      <div className="rich-dialog-actions"><button type="button" onClick={close}>Отмена</button><button type="button" className="primary" disabled={!valid} onClick={save}>Готово</button></div>
+      <DialogActions><button type="button" onClick={close}>Отмена</button><button type="button" className="primary" disabled={!valid} onClick={save}>Готово</button></DialogActions>
     </EditorPopover>}
   </div>;
 }
@@ -172,9 +171,9 @@ export function MapBlock({block:b,change,caption}) {
           <label key={key}>{label}<input type="number" step={key==='latitude'||key==='longitude'?'any':1} value={Number.isFinite(value[key])?value[key]:''}
             onChange={e=>patch({[key]:e.target.value===''?NaN:Number(e.target.value)})}/></label>)}
       </details>
-      <div className="rich-dialog-actions"><button type="button" onClick={close}>Отмена</button><button type="button" className="primary"
+      <DialogActions><button type="button" onClick={close}>Отмена</button><button type="button" className="primary"
         disabled={!validPoint(value)||![value.width,value.height].every(n=>Number.isInteger(n)&&n>0&&n<=10000)||value.width+value.height>10000||Math.max(value.width/value.height,value.height/value.width)>20}
-        onClick={()=>{const {latitude,longitude,zoom,width,height}=value;change(b.id,{latitude,longitude,zoom,width,height,configured:true});setEditing(false);}}>Вставить</button></div>
+        onClick={()=>{const {latitude,longitude,zoom,width,height}=value;change(b.id,{latitude,longitude,zoom,width,height,configured:true});setEditing(false);}}>Вставить</button></DialogActions>
     </Dialog>}
     {caption}
   </div>;
@@ -205,13 +204,13 @@ export function ButtonsBlock({block:b,change}) {
     </div>
     {editing&&<Dialog title="Кнопки в посте" onClose={close} className="buttons-dialog">
       {value.buttons.length>1&&<div className="button-tabs">{value.buttons.map((x,i)=><button type="button" key={i} aria-pressed={i===index} onClick={()=>{setIndex(i);setEmoji(false);}}>{x.text||'Кнопка '+(i+1)}</button>)}</div>}
-      <label className="rich-dialog-field">Текст<input data-autofocus value={button.text} maxLength={64} placeholder="Например, Купить" onChange={e=>patchButton({text:e.target.value})}/></label>
+      <WorkspaceField label="Текст" data-autofocus value={button.text} maxLength={64} placeholder="Например, Купить" onChange={text=>patchButton({text})}/>
       <div className="rich-dialog-field">Что делает
         <div className="rich-choice-row">{[['url','Открывает ссылку'],['copy','Копирует текст']].map(([v,label])=>
           <button type="button" key={v} aria-pressed={(button.action||'url')===v} onClick={()=>patchButton({action:v})}>{label}</button>)}</div>
       </div>
-      {button.action==='copy'?<label className="rich-dialog-field">Текст для копирования<input value={button.copyText||''} maxLength={256} onChange={e=>patchButton({copyText:e.target.value})}/></label>:
-        <label className="rich-dialog-field">Ссылка<input value={button.url||''} placeholder="https:// или tg://..." onChange={e=>patchButton({url:e.target.value})}/></label>}
+      {button.action==='copy'?<WorkspaceField label="Текст для копирования" value={button.copyText} maxLength={256} onChange={copyText=>patchButton({copyText})}/>:
+        <WorkspaceField label="Ссылка" value={button.url} placeholder="https:// или tg://..." onChange={url=>patchButton({url})}/>}
       <div className="rich-dialog-field">Премиум эмодзи
         <button type="button" onClick={()=>setEmoji(!emoji)}>{button.icon?.text||'☺'} {button.icon?'Изменить':'Выбрать'}</button>
         {emoji&&<EmojiLibrary onPick={x=>{patchButton({icon:{text:x.text,customId:x.customId}});setEmoji(false);}}/>}
@@ -230,11 +229,11 @@ export function ButtonsBlock({block:b,change}) {
         <button type="button" disabled={index===value.buttons.length-1} onClick={()=>move(1)}>Вправо →</button>
         <button type="button" onClick={del}>Удалить</button>
       </div>}
-      <div className="rich-dialog-actions">
+      <DialogActions>
         <button type="button" disabled={value.buttons.length>=8} onClick={add}>＋ Ещё кнопка</button>
         <button type="button" onClick={close}>Отмена</button>
         <button type="button" className="primary" disabled={!valid} onClick={()=>{change(b.id,{...value,configured:true});setEditing(false);setDraft(null);}}>Готово</button>
-      </div>
+      </DialogActions>
     </Dialog>}
   </div>;
 }

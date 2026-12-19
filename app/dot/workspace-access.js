@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { WorkspaceDialog } from './workspace-ui';
+import { WorkspaceDialog, WorkspaceField } from './workspace-ui';
 
 export default function WorkspaceAccess({request,onClose,onChanged}) {
   const [data,setData]=useState(null),[channel,setChannel]=useState(''),[id,setId]=useState(''),[name,setName]=useState('');
@@ -31,11 +31,11 @@ export default function WorkspaceAccess({request,onClose,onChanged}) {
     </form>}
     <button type="button" disabled={busy} onClick={reload}>Обновить список каналов</button>
     <form onSubmit={e=>{e.preventDefault();save({channel});}}>
-      <label>Имя или ID канала<input required value={channel} onChange={e=>setChannel(e.target.value)} placeholder="@channel или -100…"/></label>
+      <WorkspaceField label="Имя или ID канала" required value={channel} onChange={setChannel} placeholder="@channel или -100…"/>
       <button disabled={busy}>Подключить</button></form>
     <form onSubmit={e=>{e.preventDefault();save({telegramId:id,name,targets,active});}}><h3>Редактор</h3>
-      <label>Telegram ID<input required inputMode="numeric" value={id} onChange={e=>setId(e.target.value)}/></label>
-      <label>Имя<input value={name} onChange={e=>setName(e.target.value)}/></label>
+      <WorkspaceField label="Telegram ID" required inputMode="numeric" value={id} onChange={setId}/>
+      <WorkspaceField label="Имя" value={name} onChange={setName}/>
       <fieldset><legend>Каналы</legend>{data?.channels.map(c=>{const target='telegram:'+c.id;return <label key={c.id}>
         <input type="checkbox" checked={targets.includes(target)} onChange={e=>setTargets(a=>e.target.checked?[...a,target]:a.filter(t=>t!==target))}/> {c.label}</label>;})}</fieldset>
       <label><input type="checkbox" checked={active} onChange={e=>setActive(e.target.checked)}/> Доступ включён</label>

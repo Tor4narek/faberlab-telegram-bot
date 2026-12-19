@@ -21,7 +21,7 @@
 .workspace-editor-shell .post-editor-head button,
 .workspace-editor-shell .post-editor-tools button,
 .workspace-editor-shell .post-editor-tools select {
-  margin: 0; padding: 7px 10px; min-height: 34px; font-size: 13px;
+  margin: 0; padding: 7px 10px; min-height:var(--ws-control-height); font-size:var(--ws-label-size);
   border-radius: var(--ws-control, 8px);
 }
 .workspace-editor-shell .post-editor-head button { display: inline-flex; align-items: center; gap: 7px; }
@@ -32,16 +32,18 @@
 .workspace-editor-shell .editor-title small { color: var(--ws-muted, #a4a9a1); }
 .workspace-editor-shell .post-editor-tools {
   position: static; z-index: auto; display: flex; flex-wrap: wrap; justify-content: flex-start;
-  gap: 6px; padding: 8px 14px; margin: 0; border: 0;
+  gap:var(--ws-space-2); padding:var(--ws-space-2) var(--ws-space-4); margin: 0; border: 0;
   border-bottom: 1px solid var(--ws-line, #ffffff20); border-radius: 0; background: var(--ws-surface, #141615);
 }
 .workspace-editor-shell .post-editor-tools select { width: auto; max-width: 100%; }
-.workspace-editor-shell .post-editor-tools button { width: auto; }
+.workspace-editor-shell .post-editor-tools button { width:auto; }
+.editor-tool-group {display:flex;flex-wrap:wrap;gap:var(--ws-space-1);min-width:0;}
+.editor-document-options select {min-width:0;}
 .workspace-editor-shell .block-editor input[hidden] { display: none !important; }
-.workspace-editor-shell .block-editor label:not(.block-field) { margin: 8px 0; }
+.workspace-editor-shell .block-editor label:not(.block-field,.ws-field) { margin: 8px 0; }
 .workspace-editor-shell .block-editor label input[type=checkbox] { margin: 0 5px 0 0; }
 .workspace-editor-shell .block-editor button:hover { transform: none; }
-.workspace-editor-shell .post-drawer .post-options { padding: 16px 20px 28px; }
+.workspace-editor-shell .post-drawer .post-options { padding:var(--ws-space-4) 20px 24px; }
 .workspace-editor-shell .post-drawer .post-options > label { margin: 12px 0; }
 .workspace-editor-shell .post-drawer .post-options > h3 { margin: 20px 0 10px; }
 .workspace-editor-shell .post-editor-tools .active {
@@ -104,7 +106,11 @@
   .workspace-editor-shell .editor-title strong { max-width: 100%; }
   .workspace-editor-shell .post-editor-head .desktop-editor-actions { display: none; }
   .workspace-editor-shell .post-editor-head .mobile-editor-actions { display: inline-flex; }
-  .workspace-editor-shell .post-editor-tools { gap: 4px; }
+  .workspace-editor-shell .post-editor-tools {gap:var(--ws-space-2);}
+  .editor-document-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;}
+  .workspace-editor-shell .editor-document-options select {width:100%;}
+  .editor-view-options {width:100%;}
+  .workspace-editor-shell .editor-view-options button {flex:1 1 auto;}
   .workspace-editor-shell .post-editor-tools button,
   .workspace-editor-shell .post-editor-tools select { min-height: 32px; padding: 5px 8px; font-size: 12px; }
   .workspace-editor-shell .block-toolbar .tool-label { display: none; }
