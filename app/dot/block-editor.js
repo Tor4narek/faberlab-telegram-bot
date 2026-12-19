@@ -12,7 +12,8 @@ import VisualMedia from './visual-media';
 import { prepareImage, audioInfo, removeBackground, videoAsAnimation, mediaType } from './media-client';
 import { zonedDateTime, localDateTime } from '../../lib/time-zone.mjs';
 import TableBlock from './table-block';
-import { Dialog, MathPreview, MathBlock, CodeBlock, MapBlock, ButtonsBlock } from './rich-block-controls';
+import { MathPreview, MathBlock, CodeBlock, MapBlock, ButtonsBlock } from './rich-block-controls';
+import { WorkspaceDialog as Dialog, WorkspaceField as Field, DialogActions } from './workspace-ui';
 import 'katex/dist/katex.min.css';
 import './block-editor.css';
 import './rich-block-controls.css';
@@ -34,11 +35,6 @@ function spliceBlock(blocks,id) {
   return x?x.siblings.splice(x.index,1)[0]:null;
 }
 function contains(b,id){return b.id===id||(b.children||[]).some(x=>contains(x,id))||(b.items||[]).some(i=>[...(i.children||[]),...(i.extra||[])].some(x=>contains(x,id)));}
-function Field({label,value,onChange,options,type='text',min,max,step}) {
-  return <label className="block-field"><span>{label}</span>{options?
-    <select value={value??''} onChange={e=>onChange(e.target.value)}>{options.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select>:
-    <input type={type} min={min} max={max} step={step} value={value??''} onChange={e=>onChange(type==='number'?Number(e.target.value):e.target.value)}/>}</label>;
-}
 function MediaBlock({block:b,change,replace,removeBackground,convert,upload,toggleAnimation,caption}) {
   const [editing,setEditing]=useState(false),isVisual=['photo','video','animation'].includes(b.type);
   const src='/api/workspace/v1/media/'+b.assetId;
@@ -785,9 +781,11 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
         {(item.children||[]).map(x=>renderBlock(x,item.id))}
         {(item.extra||[]).map(x=>renderBlock(x,item.id))}
       </div>
-      <button type="button" title="Удалить пункт" onClick={()=>updateList(b,a=>a.splice(i,1))}>×</button>
-      <button type="button" title="Пункт вверх" disabled={i===0} onClick={()=>moveListItem(b.id,item.id,'up')}>↑</button>
-      <button type="button" title="Пункт вниз" disabled={i===b.items.length-1} onClick={()=>moveListItem(b.id,item.id,'down')}>↓</button>
+      <div className="block-list-actions">
+        <button type="button" title="Удалить пункт" aria-label="Удалить пункт" onClick={()=>updateList(b,a=>a.splice(i,1))}>×</button>
+        <button type="button" title="Пункт вверх" aria-label="Пункт вверх" disabled={i===0} onClick={()=>moveListItem(b.id,item.id,'up')}>↑</button>
+        <button type="button" title="Пункт вниз" aria-label="Пункт вниз" disabled={i===b.items.length-1} onClick={()=>moveListItem(b.id,item.id,'down')}>↓</button>
+      </div>
     </div>)}
       {b.style==='number'&&<Field label="Начать с" type="number" min={1} value={b.start} onChange={v=>changeBlock(b.id,{start:v})}/>}
       <button type="button" onClick={()=>updateList(b,a=>a.push({id:blockId(),text:'',checked:false,children:[]}))}>＋ Пункт</button>
@@ -937,12 +935,12 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
         </div>
       </EditorPopover>;
     })()}
-    {processing&&<div className="block-picker-layer"><div className="block-picker" role="dialog" aria-modal="true" aria-label="Обработка медиа">
+    {processing&&<Dialog title="Обработка медиа" onClose={closeProcessing}>
       {processing.url&&<img src={processing.url} alt="Результат удаления фона" style={{maxWidth:'100%',maxHeight:360}}/>}
       {processing.label&&<p role="status">{processing.label}</p>}
       {['background','animation'].includes(processing.kind)&&<button onClick={applyProcessing}>Применить</button>}
       <button onClick={closeProcessing}>Закрыть</button>
-    </div></div>}
+    </Dialog>}
       {emojiMedia&&<MediaToEmoji block={emojiMedia} workspaceId={workspaceId} onClose={()=>setEmojiMedia(null)} onInsert={item=>{
         const next=copy(current.current),found=locations(next.blocks).find(x=>x.b.id===emojiMedia.id);
         if(found){const b=createBlock('paragraph');b.text={type:'custom_emoji',custom_emoji_id:item.id,alternative_text:item.text};
@@ -978,16 +976,16 @@ export default function BlockEditor({blockDocument,markdown,onChange,upload,onSe
           onChange={v=>setTokenDialog({...tokenDialog,format:v})}/>
       </>}
       {tokenDialog.type==='math'&&<><Field label="LaTeX" value={tokenDialog.expression} onChange={v=>setTokenDialog({...tokenDialog,expression:v})}/><MathPreview expression={tokenDialog.expression}/></>}
-      {tokenDialog.type==='footnote'&&<><small>Номер сноски обновляется автоматически.</small><label className="block-field">Текст сноски<textarea value={tokenDialog.note||''} onChange={e=>setTokenDialog({...tokenDialog,note:e.target.value})}/></label></>}
+      {tokenDialog.type==='footnote'&&<><small>Номер сноски обновляется автоматически.</small><Field label="Текст сноски" multiline value={tokenDialog.note||''} onChange={v=>setTokenDialog({...tokenDialog,note:v})}/></>}
       {tokenDialog.error&&<p role="alert">{tokenDialog.error}</p>}
-      <button onClick={applyToken}>Вставить</button> <button onClick={()=>setTokenDialog(null)}>Отмена</button>
+      <DialogActions><button type="button" onClick={()=>setTokenDialog(null)}>Отмена</button><button type="button" className="primary" onClick={applyToken}>Вставить</button></DialogActions>
     </Dialog>}
     <input hidden ref={fileInput} type="file" multiple onChange={e=>{addFiles(e.target.files);e.target.value='';}}/>
     <input hidden ref={markdownInput} type="file" accept=".md,text/markdown" onChange={e=>{importFile(e.target.files[0]);e.target.value='';}}/>
-    {moveDialog&&<div className="block-picker-layer"><div className="block-picker" role="dialog" aria-modal="true"><h3>Переместить медиа</h3>
+    {moveDialog&&<Dialog title="Переместить медиа" onClose={()=>setMoveDialog(null)}>
       {locations(doc.blocks).filter(x=>moveDialog.groupId?groupMedia.includes(x.b.type)&&x.parent!==moveDialog.groupId:mediaGroups.includes(x.b.type)).map(x=>
         <button key={x.b.id} onClick={()=>moveInto(moveDialog.id||x.b.id,moveDialog.groupId||x.b.id)}>{x.b.filename||x.b.type} · {x.b.id.slice(0,6)}</button>)}
-      <button onClick={()=>setMoveDialog(null)}>Закрыть</button></div></div>}
+      <DialogActions><button onClick={()=>setMoveDialog(null)}>Закрыть</button></DialogActions></Dialog>}
     {menu&&<EditorPopover anchor={menuAnchor.current} onClose={cancelMenu} label="Добавить блок" className="blocks-popover">
       <div onKeyDown={e=>{
         if(e.target!==search.current)return;

@@ -1,37 +1,12 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { WorkspaceDialog as Dialog } from './workspace-ui';
+export { WorkspaceDialog as Dialog } from './workspace-ui';
 import katex from 'katex';
 import { richButtonLink } from '../../lib/post-blocks.mjs';
 import { mapPoint, mapCoordinates, mapTiles, MAX_LATITUDE } from '../../lib/map-viewport.mjs';
 import EditorPopover from './editor-popover';
 import EmojiLibrary from './emoji-library';
-
-export function Dialog({title, onClose, children, className = ''}) {
-  const ref = useRef(null), close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    const previous = document.activeElement;
-    const panel = ref.current;
-    (panel.querySelector('[data-autofocus]')||panel.querySelector('input, textarea, select')||panel.querySelector('button'))?.focus();
-    function key(e) {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close.current(); }
-      if (e.key !== 'Tab') return;
-      const fields = [...panel.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex="0"]')].filter(el => el.getClientRects().length);
-      if (!fields.length) { e.preventDefault(); return; }
-      if (e.shiftKey && document.activeElement === fields[0]) { e.preventDefault(); fields.at(-1).focus(); }
-      else if (!e.shiftKey && document.activeElement === fields.at(-1)) { e.preventDefault(); fields[0].focus(); }
-    }
-    document.addEventListener('keydown', key, true);
-    return () => { document.removeEventListener('keydown', key, true); if (previous?.isConnected) previous.focus({preventScroll:true}); };
-  }, []);
-  return createPortal(<div className="rich-dialog-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
-    <div ref={ref} className={'rich-dialog '+className} role="dialog" aria-modal="true" aria-label={title}>
-      <header><strong>{title}</strong><button type="button" className="rich-dialog-close" aria-label="Закрыть" onClick={onClose}>×</button></header>
-      {children}
-    </div>
-  </div>, document.body);
-}
 
 export function MathPreview({expression}) {
   const html = useMemo(() => {

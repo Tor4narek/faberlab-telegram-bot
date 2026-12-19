@@ -10,6 +10,7 @@ import WorkspacePosts from './workspace-posts';
 import { resultExample } from '../../lib/dot-example';
 import { useWorkspaceTheme } from './workspace-theme';
 import './board.css';
+import './workspace-ui.css';
 export default function Board() {
   const themeControl=useWorkspaceTheme();
   const [role,setRole] = useState(null), [password,setPassword] = useState(''), [rows,setRows] = useState([]), [templates,setTemplates] = useState([]), [channels,setChannels] = useState([]);

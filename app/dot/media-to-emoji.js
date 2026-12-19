@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { WorkspaceDialog, DialogActions } from './workspace-ui';
 
 async function prepare(blob,format){
   if(blob.size>100_000_000)throw Error('Для преобразования выберите файл до 100 МБ');
@@ -44,8 +45,7 @@ export default function MediaToEmoji({block,workspaceId,onClose,onInsert}){
       onInsert(data.item);
     }catch(e){setError(e.message);}finally{setBusy(false);}
   }
-  return <div className="block-picker-layer"><div className="block-picker" role="dialog" aria-modal="true" aria-label="Медиа в эмодзи">
-    <h3>Медиа в эмодзи</h3><p>Исходный файл останется в посте. Эмодзи добавится рядом с ним.</p>
+  return <WorkspaceDialog title="Медиа в эмодзи" onClose={onClose}><p>Исходный файл останется в посте. Эмодзи добавится рядом с ним.</p>
     {config&&!config.verified&&<p>Транспорт ещё не проверен. Доступно тестовое создание пака.</p>}
     <label>Формат<select value={format} onChange={e=>{setFormat(e.target.value);prepared.current=null;setPreview('');}}>
       <option value="static">Статичный</option>{block.type!=='photo'&&<option value="video">Видео</option>}</select></label>
@@ -57,6 +57,6 @@ export default function MediaToEmoji({block,workspaceId,onClose,onInsert}){
     {!setName&&<label>Название пака<input value={title} onChange={e=>setTitle(e.target.value)}/></label>}
     <label>Обычный эмодзи<input value={fallback} onChange={e=>setFallback(e.target.value)}/></label>
     {error&&<p role="alert">{error}</p>}
-    <button disabled={busy||!preview||!owner||!config} onClick={submit}>{config?.verified?'Создать эмодзи':'Создать тестовый эмодзи'}</button> <button disabled={busy} onClick={onClose}>Закрыть</button>
-  </div></div>;
+    <DialogActions><button className="primary" disabled={busy||!preview||!owner||!config} onClick={submit}>{config?.verified?'Создать эмодзи':'Создать тестовый эмодзи'}</button> <button disabled={busy} onClick={onClose}>Закрыть</button></DialogActions>
+  </WorkspaceDialog>;
 }

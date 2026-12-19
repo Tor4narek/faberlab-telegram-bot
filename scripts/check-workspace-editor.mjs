@@ -198,6 +198,16 @@ try{
     await command(entry.label).click();
     const dialog=page.getByRole('dialog',{name:'Вставка'});
     if(await dialog.count()){
+      // Portal controls must inherit Workspace colors, including native selects and textareas.
+      if(entry.key==='inlineButton'||entry.key==='footnote'){
+        const controls=dialog.locator('input:not([type=checkbox]), select, textarea');
+        for(const control of await controls.all()){
+          const color=await control.evaluate(el=>getComputedStyle(el).backgroundColor);
+          assert.notEqual(color,'rgb(255, 255, 255)','Белое поле в тёмном диалоге');
+        }
+        assert.equal(await dialog.evaluate(el=>getComputedStyle(el).colorScheme),'dark');
+      }
+
       if(entry.key==='inlineButton')await dialog.getByLabel('Ссылка').fill('https://example.com/');
       if(entry.key==='section'){
         await dialog.getByLabel('Заголовок').selectOption('new');

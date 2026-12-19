@@ -14,10 +14,11 @@ import WorkspacePublicationSettings from './workspace-publication-settings';
 import FilePicker from './file-picker';
 import EditorIcon from './editor-icon';
 import EditorPopover from './editor-popover';
+import { WorkspaceDialog, DialogActions, WorkspaceLoading } from './workspace-ui';
 import './workspace-posts.css';
 import './workspace-editor-layout.css';
-const RichEditor=dynamic(()=>import('./block-editor'),{ssr:false,loading:()=> <p>Загружаем редактор…</p>});
-const MarkdownEditor=dynamic(()=>import('./post-markdown-source'),{ssr:false,loading:()=> <p>Загружаем Markdown…</p>});
+const RichEditor=dynamic(()=>import('./block-editor'),{ssr:false,loading:()=> <WorkspaceLoading>Загружаем редактор…</WorkspaceLoading>});
+const MarkdownEditor=dynamic(()=>import('./post-markdown-source'),{ssr:false,loading:()=> <WorkspaceLoading>Загружаем Markdown…</WorkspaceLoading>});
 const apiRoot='/api/workspace/v1/';
 async function request(path,method='GET',body,headers={}) {
   const r=await fetch(apiRoot+path,{method,headers:{...(body&&!(body instanceof FormData)?{'Content-Type':'application/json'}:{}),...headers},
@@ -80,8 +81,8 @@ export default function WorkspacePosts({templates=[],onExit,themeControl}) {
     templates={templates} themeControl={themeControl} canManage={canManage} onManage={()=>setAccessOpen(true)} canPartners={canPartners} onPartners={()=>setPartnersOpen(true)}
     accessPanel={<>{accessOpen&&<WorkspaceAccess request={request} onClose={()=>setAccessOpen(false)} onChanged={refreshDestinations}/>}
       {partnersOpen&&<WorkspacePartners request={request} destinations={destinations} onClose={()=>setPartnersOpen(false)} onChanged={()=>refreshDestinations().catch(e=>setError(e.message))}/>}
-      {deliverySettings&&<div className="publish-dialog"><section className="panel" role="dialog" aria-modal="true"><button onClick={()=>setDeliverySettings(false)}>Закрыть</button>
-        <WorkspacePublicationSettings request={request} destinations={destinations}/></section></div>}</>}
+      {deliverySettings&&<WorkspaceDialog title="Настройки публикации" onClose={()=>setDeliverySettings(false)} size="wide">
+        <WorkspacePublicationSettings request={request} destinations={destinations}/></WorkspaceDialog>}</>}
     onDeliverySettings={()=>setDeliverySettings(true)}
     onBack={back} onCreated={newId=>{setId(newId);setCreating(false);setUrl(newId,true);}}
     onNew={()=>{setId(null);setCreating(true);setEditorKey(k=>k+1);setNewUrl();}}
@@ -93,8 +94,8 @@ export default function WorkspacePosts({templates=[],onExit,themeControl}) {
         <button className="primary-action" onClick={()=>{setEditorKey(k=>k+1);setCreating(true);setNewUrl();}}>＋ Новый пост</button></div></div>
     {accessOpen&&<WorkspaceAccess request={request} onClose={()=>setAccessOpen(false)} onChanged={refreshDestinations}/>}
     {partnersOpen&&<WorkspacePartners request={request} destinations={destinations} onClose={()=>setPartnersOpen(false)} onChanged={()=>refreshDestinations().catch(e=>setError(e.message))}/>}
-    {deliverySettings&&<div className="publish-dialog"><section className="panel" role="dialog" aria-modal="true"><button onClick={()=>setDeliverySettings(false)}>Закрыть</button>
-      <WorkspacePublicationSettings request={request} destinations={destinations}/></section></div>}
+    {deliverySettings&&<WorkspaceDialog title="Настройки публикации" onClose={()=>setDeliverySettings(false)} size="wide">
+      <WorkspacePublicationSettings request={request} destinations={destinations}/></WorkspaceDialog>}
     {error&&<p role="alert" className="error">{error}</p>}
     <div className="filters"><input aria-label="Поиск постов" placeholder="Поиск по тексту…" value={search} onChange={e=>setSearch(e.target.value)}/>
       <select aria-label="Статус поста" value={filter} onChange={e=>setFilter(e.target.value)}>
@@ -651,8 +652,7 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
         <button onClick={()=>field('buttons',[...doc.buttons,{text:'Кнопка',url:'https://',row:doc.buttons.length}])}>＋ Кнопка</button>
         {['silent','protect','linkPreview'].map(k=><label className="check" key={k}><input type="checkbox" checked={!!doc.options[k]} onChange={e=>field('options',{...doc.options,[k]:e.target.checked})}/>{k==='silent'?'Без звука':k==='protect'?'Защитить от пересылки':'Карточка ссылки'}</label>)}
       </div></aside></div>
-    {preview&&<div role="dialog" aria-modal="true" aria-label="Проверка публикации" className="publish-dialog"><div className="panel publication-review">
-      <h3>Проверка публикации</h3>
+    {preview&&<WorkspaceDialog title="Проверка публикации" onClose={()=>setPreview(null)} size="wide" className="publication-review">
       <PostPreview document={doc} target={preview.target}
         channelLabel={destinations.find(d=>d.id===preview.target)?.label||preview.target}
         publicationPlan={preview.plan} showFeed/>
@@ -679,24 +679,23 @@ function PostEditor({id:initialId,destinations,templates,themeControl,canManage,
       })}
       {!preview.existingDelivery&&<button disabled={busy||!!preview.plan.errors.length} onClick={()=>openSchedule()}>Запланировать</button>}
       <button disabled={busy||!!preview.plan.errors.length} onClick={()=>act(publish)}>{preview.existingDelivery?'Обновить публикацию':'Подтвердить публикацию'}</button>
-    </div></div>}
-    {scheduleForm&&<div role="dialog" aria-modal="true" aria-label="Расписание публикации" className="publish-dialog"><div className="panel">
+    </WorkspaceDialog>}
+    {scheduleForm&&<WorkspaceDialog title="Расписание публикации" onClose={()=>{setScheduleForm(null);setScheduleEdit(null);}}>
       <h3>{scheduleEdit?'Перенести публикацию':'Запланировать публикацию'}</h3>
       <label>Дата и время<input type="datetime-local" value={scheduleForm.date} onChange={e=>setScheduleForm({...scheduleForm,date:e.target.value})}/></label>
       <label>Часовой пояс<input value={scheduleForm.zone} onChange={e=>setScheduleForm({...scheduleForm,zone:e.target.value})}/></label>
       <p>Будет отправлена сохранённая версия {state.current.revision}.</p>
       {error&&<p role="alert" className="error">{error}</p>}
       {button('Сохранить расписание',saveSchedule)} <button onClick={()=>{setScheduleForm(null);setScheduleEdit(null);}}>Отмена</button>
-    </div></div>}
-    {deliveryConfirmation&&<div role="dialog" aria-modal="true" aria-label="Проверка отправки" className="publish-dialog"><div className="panel">
-      <h3>Проверка отправки</h3>
+    </WorkspaceDialog>}
+    {deliveryConfirmation&&<WorkspaceDialog title="Проверка отправки" onClose={()=>{setDeliveryConfirmation(null);setError('');}}>
       <p>{deliveryConfirmation.sent?'Откройте канал и укажите ссылку на сообщение или его ID.':'Убедитесь, что сообщения нет в канале. После подтверждения можно будет отправить пост снова.'}</p>
       {deliveryConfirmation.sent&&<label>Ссылка или ID сообщения<input autoFocus value={deliveryConfirmation.reference}
         placeholder="https://t.me/…" onChange={e=>setDeliveryConfirmation({...deliveryConfirmation,reference:e.target.value})}/></label>}
       {error&&<p role="alert" className="error">{error}</p>}
       {button('Подтвердить',()=>resolveDelivery(deliveryConfirmation.delivery,deliveryConfirmation.sent,deliveryConfirmation.reference))}
       <button onClick={()=>{setDeliveryConfirmation(null);setError('');}}>Отмена</button>
-    </div></div>}
+    </WorkspaceDialog>}
     {accessPanel}
   </section>;
 }

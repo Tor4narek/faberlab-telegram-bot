@@ -59,8 +59,6 @@
 .tg-spoiler,.tg-spoiler *{color:transparent!important;text-decoration:none!important}
 .tg-quote-collapsed{max-height:4.65em;overflow:hidden}.tg-expandable-quote button{font-size:.85em;margin-top:4px;padding:2px 5px}
 .post-preview>small{display:block;padding:10px 14px}
-.publish-dialog{position:fixed;inset:0;z-index:20;background:#000a;display:grid;place-items:center;padding:20px}
-.publish-dialog .panel{background:#171a18;max-width:600px;width:100%;max-height:85vh;overflow:auto}
 @media(max-width:1150px){.post-editor-grid{grid-template-columns:1fr}.post-preview{position:static}}
 @media(max-width:700px){.button-fields{grid-template-columns:1fr 1fr}.post-editor-head{position:static}.tg-scene{padding:10px}}
 

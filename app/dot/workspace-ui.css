@@ -1,0 +1,81 @@
+:root {
+  color-scheme: dark;
+  --ws-bg:#080909; --ws-surface:#141615; --ws-raised:#1c1f1d;
+  --ws-line:#ffffff20; --ws-text:#f3f4f1; --ws-muted:#a4a9a1;
+  --ws-accent:var(--lime,#a0db0d); --ws-radius:12px; --ws-control:8px;
+  --ws-space-1:4px; --ws-space-2:8px; --ws-space-3:12px; --ws-space-4:16px;
+  --ws-control-height:36px;
+}
+html[data-workspace-theme="light"] {color-scheme:light;}
+html[data-workspace-theme="dark"] {color-scheme:dark;}
+
+/* Shared native controls also apply inside portals outside the board. */
+:where(.dot-board,.workspace-ui) :is(input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]),select,textarea) {
+  color:var(--ws-text); background-color:var(--ws-surface); border:1px solid var(--ws-line);
+  border-radius:var(--ws-control); font:inherit;
+}
+:where(.dot-board,.workspace-ui) :is(input,textarea)::placeholder {color:var(--ws-muted);opacity:.85;}
+:where(.dot-board,.workspace-ui) :is(input,select,textarea,button):focus-visible {
+  outline:2px solid var(--ws-accent); outline-offset:2px;
+}
+:where(.dot-board,.workspace-ui) :is(input[type=checkbox],input[type=radio]) {accent-color:var(--ws-accent);}
+.workspace-ui {color:var(--ws-text);font:14px/1.45 Manrope,Arial,sans-serif;}
+.ws-dialog-backdrop {
+  position:fixed; inset:0; z-index:100; display:grid; place-items:center;
+  padding:var(--ws-space-3); background:#0009;
+}
+.workspace-ui .ws-dialog {
+  box-sizing:border-box; width:min(420px,100%); max-height:calc(100dvh - 24px);
+  overflow:auto; overscroll-behavior:contain; padding:var(--ws-space-4);
+  border:1px solid var(--ws-line); border-radius:var(--ws-radius);
+  background:var(--ws-raised); color:var(--ws-text); box-shadow:0 16px 40px #0006;
+}
+.workspace-ui .ws-dialog-wide,.workspace-ui .map-dialog {width:min(600px,100%);}
+.workspace-ui .ws-dialog-header {display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 16px;}
+.workspace-ui .ws-dialog-header strong {font-size:16px;line-height:1.3;}
+.workspace-ui .ws-dialog :is(h2,h3) {font-size:16px;line-height:1.35;margin:12px 0;}
+.workspace-ui .ws-dialog :is(input:not([type=checkbox]):not([type=radio]),select,textarea) {
+  box-sizing:border-box; width:100%; min-width:0; min-height:var(--ws-control-height);
+  padding:8px 10px; margin:0; background-color:var(--ws-surface); color:var(--ws-text);
+  border:1px solid var(--ws-line); border-radius:var(--ws-control); font:inherit;
+}
+.workspace-ui .ws-dialog textarea {min-height:80px;resize:vertical;}
+.workspace-ui .ws-dialog select {padding-right:30px;}
+.workspace-ui .ws-dialog option {background:var(--ws-surface);color:var(--ws-text);}
+.workspace-ui .ws-dialog :is(label,.rich-dialog-field),.ws-field {
+  display:grid; gap:var(--ws-space-1); margin:var(--ws-space-2) 0;
+  color:var(--ws-muted); font-size:13px;
+}
+.workspace-ui .ws-dialog label:has(input[type=checkbox]) {display:flex;align-items:center;gap:8px;}
+.workspace-ui .ws-dialog button {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px; width:auto;
+  min-height:var(--ws-control-height); margin:0; padding:7px 12px;
+  border:1px solid var(--ws-line); border-radius:var(--ws-control);
+  background:var(--ws-surface); color:var(--ws-text); font:inherit; cursor:pointer;
+}
+.workspace-ui .ws-dialog button:hover {border-color:var(--ws-muted);transform:none;}
+.workspace-ui .ws-dialog button:disabled {opacity:.45;cursor:default;}
+.workspace-ui .ws-dialog button.primary {background:var(--ws-accent);color:var(--ws-surface);border-color:transparent;font-weight:700;}
+.workspace-ui .ws-dialog .ws-dialog-close {width:32px;min-height:32px;padding:0;border:0;font-size:20px;}
+.ws-dialog-actions {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px;}
+.ws-loading {display:flex;align-items:center;gap:8px;padding:16px;color:var(--ws-muted);font:14px/1.5 Manrope,Arial,sans-serif;}
+.ws-loading-indicator {width:14px;height:14px;border:2px solid var(--ws-line);border-top-color:var(--ws-accent);border-radius:50%;animation:ws-spin .8s linear infinite;}
+@keyframes ws-spin {to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce) {.ws-loading-indicator{animation:none;}}
+
+.workspace-ui .ws-dialog .post-preview {
+  background:var(--ws-surface);color:var(--ws-text);border-color:var(--ws-line);
+  position:static;overflow:hidden;
+}
+.workspace-ui .ws-dialog .preview-controls {border-color:var(--ws-line);}
+.workspace-ui .ws-dialog .preview-controls select {width:auto;}
+.workspace-ui .ws-dialog .post-preview small {color:var(--ws-muted);}
+.workspace-ui .ws-dialog .tg-device small {color:inherit;}
+.workspace-ui .ws-dialog .tg-scene button {color:inherit;}
+.workspace-ui .ws-dialog .connection {border-color:var(--ws-line);}
+.workspace-ui .ws-dialog fieldset {border:1px solid var(--ws-line);border-radius:var(--ws-control);}
+.workspace-ui .publication-review .ws-dialog-header {margin-bottom:8px;}
+.workspace-ui .publication-review > button {margin:4px 4px 0 0;}
+.workspace-ui .publication-review > button:last-child {background:var(--ws-accent);color:var(--ws-surface);border-color:transparent;font-weight:700;}
+.workspace-ui .ws-dialog .error {color:#ff8cae;}
+html[data-workspace-theme="light"] .workspace-ui .ws-dialog .error {color:#a30039;}

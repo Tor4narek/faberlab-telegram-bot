@@ -1,16 +1,13 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { WorkspaceDialog } from './workspace-ui';
 
 export default function WorkspaceAccess({request,onClose,onChanged}) {
   const [data,setData]=useState(null),[channel,setChannel]=useState(''),[id,setId]=useState(''),[name,setName]=useState('');
   const [detected,setDetected]=useState('');
   const [targets,setTargets]=useState([]),[active,setActive]=useState(true),[error,setError]=useState(''),[busy,setBusy]=useState(false);
-  const root=useRef(null);
   useEffect(()=>{
-    const previous=document.activeElement;root.current?.querySelector('button')?.focus();
-    const key=e=>{if(e.key==='Escape')onClose();};window.addEventListener('keydown',key);
     request('access').then(setData).catch(e=>setError(e.message));
-    return ()=>{window.removeEventListener('keydown',key);previous?.focus?.();};
   },[]);
   async function save(input){
     setBusy(true);setError('');try{setData(await request('access','POST',input));setChannel('');setDetected('');await onChanged?.();}
@@ -21,8 +18,7 @@ export default function WorkspaceAccess({request,onClose,onChanged}) {
     catch(e){setError(e.message);}finally{setBusy(false);}
   }
   function edit(member){setId(String(member.telegram_id));setName(member.display_name||'');setTargets(member.targets||[]);setActive(member.active);}
-  return <div className="publish-dialog"><section className="panel workspace-access" ref={root} role="dialog" aria-modal="true" aria-label="Доступ к каналам">
-    <div className="post-drawer-head"><h2>Доступ к каналам</h2><button onClick={onClose}>Закрыть</button></div>
+  return <WorkspaceDialog title="Доступ к каналам" onClose={onClose} size="wide" className="workspace-access">
     {error&&<p role="alert">{error}</p>}
     <h3>Подключить канал</h3>
     <p>Добавьте бота администратором канала с правом публикации.</p>
@@ -46,5 +42,5 @@ export default function WorkspaceAccess({request,onClose,onChanged}) {
       <button disabled={busy}>Сохранить доступ</button></form>
     <h3>Участники</h3>{data?.members.map(m=><p key={m.telegram_id}>{m.display_name||m.telegram_id} · {m.role==='owner'?'владелец':m.active?'редактор':'отключён'}
       {m.role!=='owner'&&<button onClick={()=>edit(m)}>Изменить</button>}</p>)}
-  </section></div>;
+  </WorkspaceDialog>;
 }

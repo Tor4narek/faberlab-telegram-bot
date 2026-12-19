@@ -54,6 +54,6 @@ export default function EditorPopover({ anchor, onClose, label, children, classN
     };
   }, [anchor, className]);
   if (typeof document === 'undefined' || !anchor) return null;
-  return createPortal(<div ref={panel} className={'editor-popover ' + className}
+  return createPortal(<div ref={panel} className={'workspace-ui editor-popover ' + className}
     role="dialog" aria-label={label} style={style}>{children}</div>, document.body);
 }

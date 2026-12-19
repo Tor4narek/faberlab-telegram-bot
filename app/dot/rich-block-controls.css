@@ -1,42 +1,24 @@
-.rich-dialog-backdrop {
-  position: fixed; inset: 0; z-index: 70; display: grid; place-items: center;
-  padding: 12px; background: #000a; color: var(--ws-text);
+/* Specialized controls inside the shared Workspace dialog. */
+.math-editor-popover button {
+  width:auto; min-height:34px; margin:0; padding:6px 10px; border:1px solid var(--ws-line);
+  border-radius:var(--ws-control); background:var(--ws-surface); color:var(--ws-text); font:inherit; cursor:pointer;
 }
-.rich-dialog {
-  box-sizing: border-box; width: min(390px, 100%); max-height: calc(100dvh - 24px);
-  overflow: auto; overscroll-behavior: contain; padding: 14px; border: 1px solid var(--ws-line);
-  border-radius: var(--ws-radius); background: var(--ws-raised); box-shadow: 0 16px 40px #0007;
-  font: 14px/1.4 Manrope, Arial, sans-serif;
+.math-editor-popover textarea {
+  box-sizing:border-box; width:100%; padding:8px 10px; border:1px solid var(--ws-line);
+  border-radius:var(--ws-control); background:var(--ws-surface); color:var(--ws-text); font:inherit;
 }
-.rich-dialog.map-dialog { width: min(560px, 100%); }
-.rich-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
-.rich-dialog header strong { font-size: 15px; }
-.rich-dialog button, .math-editor-popover button {
-  width: auto; min-height: 34px; margin: 0; padding: 6px 10px; border: 1px solid var(--ws-line);
-  border-radius: 8px; background: var(--ws-surface); color: var(--ws-text); font: inherit; cursor: pointer;
-}
-.rich-dialog button:hover, .math-editor-popover button:hover { border-color: var(--ws-muted); transform: none; }
-.rich-dialog button:disabled, .math-editor-popover button:disabled { opacity: .45; cursor: default; }
-.rich-dialog button:focus-visible, .math-editor-popover :focus-visible { outline: 2px solid var(--ws-accent); outline-offset: 2px; }
-.rich-dialog button.primary, .math-editor-popover button.primary {
-  background: var(--ws-accent); border-color: transparent; color: #141615; font-weight: 700;
-}
-.rich-dialog .rich-dialog-close { width: 30px; min-height: 30px; padding: 0; border: 0; border-radius: 50%; font-size: 21px; }
-.rich-dialog input, .math-editor-popover textarea {
-  box-sizing: border-box; width: 100%; margin: 0; padding: 8px 10px; border: 1px solid var(--ws-line);
-  border-radius: 8px; background: var(--ws-surface); color: var(--ws-text); font: inherit;
-}
+.math-editor-popover :focus-visible {outline:2px solid var(--ws-accent);outline-offset:2px;}
 .rich-dialog-field { display: grid; gap: 5px; margin: 8px 0; color: var(--ws-muted); font-size: 13px; }
 .rich-choice-row, .map-shapes, .button-tabs { display: flex; flex-wrap: wrap; gap: 5px; }
 .rich-choice-row > button, .map-shapes > button { flex: 1 1 0; white-space: nowrap; }
 .rich-dialog-field:has(.color-default) .rich-choice-row { display: grid; grid-template-columns: repeat(2, 1fr); }
-.rich-dialog button[aria-pressed=true] { border-color: var(--ws-accent); color: var(--ws-accent); }
-.rich-dialog .button-color { display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 50%; background: #888; }
-.rich-dialog .color-primary { background: #409cff; }
-.rich-dialog .color-success { background: #63bb50; }
-.rich-dialog .color-danger { background: #ef5350; }
+.ws-dialog button[aria-pressed=true] { border-color: var(--ws-accent); color: var(--ws-accent); }
+.ws-dialog .button-color { display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 50%; background: #888; }
+.ws-dialog .color-primary { background: #409cff; }
+.ws-dialog .color-success { background: #63bb50; }
+.ws-dialog .color-danger { background: #ef5350; }
 .rich-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 12px; }
-.rich-dialog small, .math-editor-popover small { color: var(--ws-muted); font-size: 12px; }
+.ws-dialog small, .math-editor-popover small { color: var(--ws-muted); font-size: 12px; }
 .button-tabs { margin-bottom: 8px; }
 .map-search { display: flex; gap: 6px; margin-bottom: 8px; }
 .map-search input { flex: 1; min-width: 0; }
@@ -164,6 +146,6 @@
   .group-collage .block-group-stage, .group-gallery .block-group-stage { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 480px) {
-  .rich-dialog { padding: 10px; }
+  .ws-dialog { padding: 10px; }
   .align-choices { display: grid; grid-template-columns: repeat(2, 1fr); }
 }
