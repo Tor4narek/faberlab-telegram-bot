@@ -6,7 +6,7 @@ export async function leadApi(path='',body){
   headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
  const data=await res.json();if(!res.ok)throw Error(data.error||'Ошибка запроса');return data;
 }
-export function LeadTaskDialog({onClose,onCreated,lead,createTask=v=>leadApi('task',v.inputs)}){
+export function LeadTaskDialog({onClose,onCreated,lead,onPost,createTask=v=>leadApi('task',v.inputs)}){
  const [form,setForm]=useState({segment:'',signal:'',service:'',region:'',count:5,additional_prompt:'',target_domain:lead?.domain||''});
  const [ready,setReady]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const set=(k,v)=>setForm(f=>({...f,[k]:v}));
@@ -20,6 +20,7 @@ export function LeadTaskDialog({onClose,onCreated,lead,createTask=v=>leadApi('ta
   try{const r=await createTask({kind:'leads',inputs:form});await onCreated?.(r);onClose();}catch(e){setError(e.message);}finally{setBusy(false);}
  }
  return <WorkspaceDialog title={lead?'Перепроверить компанию':'Найти клиентов'} onClose={onClose} size="wide">
+  {onPost&&<div className="lead-tabs"><button type="button" disabled={busy} onClick={onPost}>Подготовить пост</button><button type="button" className="primary" aria-current="true">Найти лидов</button></div>}
   {!ready?<WorkspaceLoading>Загружаем профиль студии…</WorkspaceLoading>:<form onSubmit={submit}>
    <p className="lead-muted">Dot изучит сайты и подготовит черновики писем. Отправка останется за редактором.</p>
    {lead&&<p><b>{lead.name}</b> · {lead.domain}</p>}

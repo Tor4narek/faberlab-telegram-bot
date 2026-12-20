@@ -7,6 +7,7 @@ import { taskStatusNames as names } from '../../lib/task-status.mjs';
 import WorkspacePosts from './workspace-posts';
 import WorkspaceLeads from './workspace-leads';
 import {LeadTaskDialog,leadApi} from './workspace-lead-task';
+import {DotTaskDialog,DotHandoffDialog} from './dot-task-dialog';
 import { resultExample } from '../../lib/dot-example';
 import { useWorkspaceTheme } from './workspace-theme';
 import './board.css';
@@ -19,6 +20,7 @@ export default function Board() {
   const [telegramLogin,setTelegramLogin]=useState(false);
   const [legacy,setLegacy]=useState([]);
   const [leadAccess,setLeadAccess]=useState(false),[leadTask,setLeadTask]=useState(false);
+  const [handoff,setHandoff]=useState(''),[taskKind,setTaskKind]=useState('');
   const [origin,setOrigin]=useState('board'), [search,setSearch]=useState(''), [filter,setFilter]=useState('all'), [preview,setPreview]=useState(null), [notice,setNotice]=useState('');
   async function api(path, body) {
     const r = await fetch('/api/dot/' + path, { method: body === undefined ? 'GET' : 'POST', headers: body === undefined ? {} : { 'Content-Type':'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -32,16 +34,13 @@ export default function Board() {
       return;
     }
     setLeadAccess(me.role==='editor');
-    setRows((await api('tasks')).rows);
+    const tasks=(await api('tasks')).rows;setRows(tasks);
     if (me.role === 'editor') {setChannels((await api('channels')).rows);setLegacy((await api('posts')).rows);}
   }
   useEffect(() => {
     const url=new URL(location.href);
     if(url.pathname.startsWith('/dot/posts/')||url.searchParams.has('post')||url.searchParams.get('workspace')==='posts'||url.searchParams.get('new')==='1')setMode('posts');
     else if(url.searchParams.get('workspace')==='leads')setMode('leads');
-    if(url.searchParams.has('task'))api('tasks/'+encodeURIComponent(url.searchParams.get('task'))).then(({row})=>{
-      setOrigin('board');select(row);setInput(JSON.stringify(row.result||{},null,2));setSettings(JSON.stringify({...row.snapshot,...row.settings},null,2));setMode('detail');
-    }).catch(e=>setError(e.message));
     fetch('/api/workspace/auth/config').then(r=>r.json()).then(x=>setTelegramLogin(!!x.telegramLogin)).catch(()=>{});
     const init=new URLSearchParams(location.hash.slice(1)).get('tgWebAppData');
     if(init){
@@ -50,6 +49,13 @@ export default function Board() {
         .catch(e=>{setError(e.message);setRole('guest');});
     }else refresh().catch(() => setRole('guest'));
   }, []);
+  useEffect(()=>{
+    const id=new URL(location.href).searchParams.get('task');
+    if(!['dot','editor'].includes(role)||!id)return;
+    let active=true;
+    api('tasks/'+encodeURIComponent(id)).then(({row})=>{if(active)open(row,'board');}).catch(e=>{if(active)setError(e.message);});
+    return ()=>{active=false;};
+  },[role]);
   async function run(fn) { setBusy(true); setError(''); try { await fn(); } catch(e) { setError(e.message); } finally { setBusy(false); } }
   async function navigate(key) {
     const pending=[];
@@ -68,7 +74,8 @@ export default function Board() {
     setPreview(null); setNotice('Сохранено');
     await refresh();
   }
-  const open = r => { setOrigin(mode); setPreview(null); setNotice(''); select(r); setInput(JSON.stringify(r.result || [...(r.history||[])].reverse().find(h=>h.result)?.result || {}, null, 2)); setSettings(JSON.stringify({...r.snapshot,...r.settings},null,2)); setQuestion(''); setMode('detail'); };
+  const open = (r,from=mode) => { setOrigin(from); setPreview(null); setNotice(''); select(r); setInput(JSON.stringify(r.result || [...(r.history||[])].reverse().find(h=>h.result)?.result || {}, null, 2)); setSettings(JSON.stringify({...r.snapshot,...r.settings},null,2)); setQuestion(''); setMode('detail'); };
+  const taskCreated=id=>{setLeadTask(false);setMode('board');if(id)setHandoff(id);run(refresh);};
   const button = (label, fn) => <button disabled={busy} onClick={() => run(fn)}>{label}</button>;
   return <main className="dot-board">
     <header><div><small>FABER LAB</small><h1>Workspace<span className="brand-dot">.</span></h1></div><div className="workspace-header-actions">{themeControl}{role && role !== 'guest' && button('Выйти', async () => { await api('logout', {}); setRole('guest'); setMode('board'); })}</div></header>
@@ -82,22 +89,19 @@ export default function Board() {
       {['board','companies'].includes(mode) && <div className="section-head"><div><small>FABER LAB / {mode==='board'?'ЗАДАЧИ':mode==='posts'?'КОНТЕНТ':'ИССЛЕДОВАНИЯ'}</small><h2>{mode==='board'?'В работе.':mode==='posts'?'Посты.':'Компании.'}</h2><p>{mode==='board'?'От идеи до результата — вместе с Dot.':mode==='posts'?'Текст, обложка и публикация в Telegram.':'Сайты, наблюдения и персональные письма.'}</p></div><span className="sticker">{rows.filter(r=>r.status==='review').length} на проверке ↗</span></div>}
       {['board','companies'].includes(mode) && <div className="filters"><input aria-label="Поиск" placeholder="Поиск по названию или содержанию…" value={search} onChange={e=>setSearch(e.target.value)}/>{mode!=='posts'&&<select aria-label="Статус" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Все статусы</option>{Object.entries(names).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select>}</div>}
       {mode==='posts' && ['editor','workspace'].includes(role) && <WorkspacePosts themeControl={themeControl} onExit={()=>setMode(role==='workspace'?'posts':'board')}/>}
-      {mode==='leads'&&leadAccess&&<WorkspaceLeads onTaskCreated={()=>role==='editor'?refresh():undefined}/>}
+      {mode==='leads'&&leadAccess&&<WorkspaceLeads onTaskCreated={id=>{if(id)setHandoff(id);}}/>}
       {mode==='companies' && <div className="result-grid">{[...rows,...legacy].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).filter(r=>r.snapshot.process===(mode==='posts'?'post':'email')&&(r.result||r.history?.some(h=>h.result))&&(filter==='all'||r.status===filter)&&JSON.stringify([r.inputs,r.result,r.snapshot.name]).toLowerCase().includes(search.toLowerCase())).map(r=><button className="result-card" key={(r.source||'dot')+r.id} onClick={()=>open(r)}>{r.image_ready&&<img className='post-thumbnail' loading='lazy' alt='Обложка' src={'/api/dot/posts/'+r.id+'/image'}/>}<span className={'status '+r.status}>{mode==='posts'?(r.status==='done'&&!!(r.external_id||r.publication_message_id)?'Опубликовано':'Черновик'):names[r.status]}</span><h3>{r.result?.title||r.result?.company_name||r.snapshot.name}</h3><p>{r.result?.analysis||r.result?.paragraphs?.[0]||'Открыть сохранённый результат'}</p><small>{new Date(r.created_at).toLocaleDateString('ru-RU')} <span>Открыть ↗</span></small></button>)}<div className="empty-card"><h3>Результаты по компаниям</h3><p>Здесь доступны сохранённые исследования и письма.</p></div></div>}
       {mode==='settings' && <WorkspaceSettings api={api} run={run} channels={channels} refresh={refresh} notice={setNotice}/>}
-      {mode === 'board' && <><div className="toolbar">{button('Обновить', refresh)}{role === 'editor' && button('+ Добавить задачу', async () => { setInput('{}'); setMode('create'); })}</div>
-        <section className="columns">{Object.entries(names).map(([status,label]) => <article key={status}><h3><i className={'status-dot '+status}/>{label} <small>{rows.filter(r=>r.status===status).length}</small></h3>{rows.filter(r => r.status === status && (filter==='all'||r.status===filter) && JSON.stringify([r.inputs,r.result,r.snapshot.name]).toLowerCase().includes(search.toLowerCase())).map(r => <button className="card" key={r.id} onClick={() => open(r)}>{r.snapshot.name}<small>{Object.values(r.inputs).join(' · ')}</small></button>)}</article>)}</section></>}
+      {mode === 'board' && <><div className="toolbar"><select aria-label="Тип задачи" value={taskKind} onChange={e=>setTaskKind(e.target.value)} style={{width:'auto',marginInlineEnd:8}}><option value="">Все задачи</option><option value="post">Посты</option><option value="leads">Лиды</option></select>{button('Обновить', refresh)}{role === 'editor' && button('+ Добавить задачу', async () => { setMode('create'); })}</div>
+        <section className="columns">{Object.entries(names).map(([status,label]) => {
+          const visible=rows.filter(r=>r.status===status&&(!taskKind||(r.snapshot.process==='post'?'post':'leads')===taskKind)&&(filter==='all'||r.status===filter)&&JSON.stringify([r.inputs,r.result,r.snapshot.name]).toLowerCase().includes(search.toLowerCase()));
+          return <article key={status}><h3><i className={'status-dot '+status}/>{label} <small>{visible.length}</small></h3>{visible.map(r=><button className="card" key={r.id} onClick={()=>open(r)}>{r.snapshot.name}<small>{[r.inputs.topic||r.inputs.segment,r.inputs.additional_prompt].filter(Boolean).join(' · ')}</small></button>)}</article>;
+        })}</section></>}
+      {mode==='detail'&&selected?.status==='new'&&role==='editor'&&button('Передать задачу Dot',()=>setHandoff(selected.id))}
       {mode === 'detail' && selected && <ResultDetail {...{selected,role,input,setInput,question,setQuestion,settings,setSettings,channels,preview,setPreview,setMode,origin,refresh,run,act,button,api}}/>}
-      {mode === 'create' && <section>
-        <div className="lead-tabs"><button className="active">Подготовить пост</button><button onClick={()=>setLeadTask(true)}>Найти клиентов</button></div>
-        <h2>Пост для Dot</h2>
-        <p>Dot найдёт полезный ИИ-инструмент для бизнеса и подготовит черновик поста.</p>
-        <label>Дополнительные пожелания<textarea rows={4} value={JSON.parse(input).additional_prompt||''}
-          onChange={event=>setInput(JSON.stringify({additional_prompt:event.target.value}))}/></label>
-        {button('Поставить задачу',async()=>{await api('tasks',{inputs:JSON.parse(input)});setMode('board');await refresh();})}
-        {button('Назад',()=>setMode('board'))}
-      </section>}
-      {leadTask&&<LeadTaskDialog onClose={()=>setLeadTask(false)} onCreated={async()=>{setMode('board');await refresh();}}/>}
+      {mode==='create'&&!leadTask&&<DotTaskDialog onClose={()=>setMode('board')} onLeads={()=>setLeadTask(true)} createTask={v=>api('tasks',v)} onCreated={taskCreated}/>}
+      {mode==='create'&&leadTask&&<LeadTaskDialog onPost={()=>setLeadTask(false)} onClose={()=>{setLeadTask(false);setMode('board');}} onCreated={({id})=>taskCreated(id)}/>}
+      {handoff&&<DotHandoffDialog id={handoff} onClose={()=>setHandoff('')}/>}
       {mode === 'channels' && <section><h2>Telegram-каналы</h2>{channels.map(c => <p key={c.id}>{c.label}</p>)}<input value={channel} onChange={e => setChannel(e.target.value)} placeholder="@channel или ID" />{button('Подключить', async () => { await api('channels',{id:channel}); await refresh(); setChannel(''); })}</section>}
     </div></>}
   </main>;

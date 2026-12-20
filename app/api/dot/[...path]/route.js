@@ -1,5 +1,7 @@
 import { getPool } from '../../../../lib/db.mjs';
 import { LeadError } from '../../../../lib/leads.mjs';
+import { connectDotGmail,dotHandoffStatus,sendDotHandoff } from '../../../../lib/dot-handoff.mjs';
+import { workspaceActor } from '../../../../lib/workspace-identity.mjs';
 import { DotError, sessionFor, readSession, createTask, taskById, claimTask, workAction, submitTask, notifyReview, saveReview, reviewAction, prepareCover, deliver, formatted, resolveDelivery, resultExample } from '../../../../lib/dot.mjs';
 import { tg } from '../../../../lib/telegram.mjs';
 import { mailConfig, saveMail, mailTransport, saveThreads } from '../../../../lib/connections.mjs';
@@ -31,6 +33,18 @@ async function handle(req, context) {
     }
     if (resource === 'logout') return Response.json({ ok: true }, { headers: { 'Set-Cookie': 'dot_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' } });
     if (!role) return response({ error: 'Войдите в систему' }, 401);
+    if (resource==='handoff') {
+      const db=getPool();
+      const actor=await workspaceActor(db,req);
+      if (!actor.owner) return response({error:'Требуются права владельца'},403);
+      const origin=new URL(req.url).origin;
+      if(req.method==='GET'&&!action)return response(await dotHandoffStatus(db,id));
+      if(req.method==='POST'&&req.headers.get('origin')===origin){
+        if(action==='connect'){await connectDotGmail(db,body);return response(await dotHandoffStatus(db,id));}
+        if(action==='send')return response(await sendDotHandoff(db,id,origin));
+      }
+      return response({error:'Недопустимый запрос'},403);
+    }
     if(role==='workspace'&&resource!=='me')return response({error:'Недостаточно прав'},403);
     const db = getPool();
     if (resource === 'me') return response({ role });

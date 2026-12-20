@@ -118,8 +118,10 @@ try{
   await page.getByRole('button',{name:/Добавить задачу/}).click();
   await page.getByLabel('Дополнительные пожелания').fill('Найди инструмент для интернет-магазина');
   await page.getByRole('button',{name:'Поставить задачу'}).click();
+  await page.getByRole('dialog',{name:'Передать задачу Dot'}).waitFor();
+  await page.getByRole('button',{name:'Закрыть',exact:true}).click();
   await page.getByRole('button',{name:/Добавить задачу/}).waitFor();
-  assert.deepEqual(taskInput,{inputs:{additional_prompt:'Найди инструмент для интернет-магазина'}});
+  assert.deepEqual(taskInput,{kind:'post',inputs:{additional_prompt:'Найди инструмент для интернет-магазина'}});
   await page.getByRole('navigation',{name:'Разделы Workspace'}).getByRole('button',{name:/Посты/}).click();
   await page.getByRole('heading',{name:'Посты.'}).waitFor();
   assert.equal(await page.locator('.block-editor').count(),0,'Список должен открываться первым');

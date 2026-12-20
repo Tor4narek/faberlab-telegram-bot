@@ -17,6 +17,15 @@ test('Dot tasks support direct creation, claims, revisions and one publication',
     await engine.exec(await readFile(new URL('../db/dot.sql', import.meta.url), 'utf8'));
     await engine.exec(await readFile(new URL('../db/workspace-leads.sql', import.meta.url), 'utf8'));
     await initializeDot(db);
+    await engine.exec(await readFile(new URL('../db/workspace-post-templates.sql',import.meta.url),'utf8'));
+    const ref='10000000-0000-4000-8000-000000000001';
+    await db.query('INSERT INTO workspace_post_templates(id,name,document) VALUES ($1,$2,$3)',[ref,'Кейс',JSON.stringify({markdown:'Задача\n\nРезультат'})]);
+    const custom=await createTask(db,null,{topic:'Кейс магазина',post_template_id:ref},'post');
+    const customClaim=await claimTask(db,custom,'dot');
+    await db.query('UPDATE workspace_post_templates SET name=$1 WHERE id=$2',['Обновлённый кейс',ref]);
+    const customReview=await submitTask(db,custom,'dot',customClaim.attempt,{title:'Кейс магазина',source_url:'https://example.com/case',post_markdown:'**Задача**\n\nОформить каталог.'});
+    assert.equal(customReview.snapshot.postReference.name,'Кейс');
+    assert.equal(formatted(customReview).body,'**Задача**\n\nОформить каталог.');
     const id = await createTask(db, null, {additional_prompt:'Найди инструмент для магазина'});
     const claim = await claimTask(db, id, 'dot');
     await assert.rejects(claimTask(db, id, 'other'));

@@ -249,7 +249,7 @@ export default function WorkspaceLeads({onTaskCreated}){
     <p>{rows.length?'Выберите другой фильтр.':'Поставьте Dot задачу найти компании.'}</p>
     {rows.length?<button onClick={()=>{setFilter('all');setStatus('');setSearch('');setOwner('');}}>Показать все</button>:<button className="primary" onClick={()=>setDialog('task')}>Найти клиентов</button>}</div>}
   </div>}
-  {dialog==='task'&&<LeadTaskDialog onClose={()=>setDialog('')} onCreated={async()=>{await onTaskCreated?.();await load();}}/>}
+  {dialog==='task'&&<LeadTaskDialog onClose={()=>setDialog('')} onCreated={({id})=>{onTaskCreated?.(id);}}/>}
   {dialog==='matches'&&<MatchDialog onClose={()=>setDialog('')} onChanged={load}/>}
  </div>;
 }

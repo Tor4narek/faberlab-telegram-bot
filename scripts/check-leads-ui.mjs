@@ -46,7 +46,9 @@ try{
  await page.getByLabel('Кого ищем').fill('Мебель');
  await page.getByLabel('Что проверить на сайте').fill('Выбор ткани');
  await page.getByRole('button',{name:'Поставить задачу'}).click();
- await page.getByRole('dialog').waitFor({state:'hidden'});assert.equal(tasks,1);
+ await page.getByRole('dialog',{name:'Передать задачу Dot'}).waitFor();
+ await page.getByRole('button',{name:'Закрыть',exact:true}).click();
+ assert.equal(tasks,1);
  await page.setViewportSize({width:390,height:844});
  await page.getByRole('button',{name:'Мебель',exact:true}).click();
  await page.getByText('Фото не меняется').waitFor();
