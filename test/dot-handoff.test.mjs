@@ -1,32 +1,52 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
-import { connectDotGmail, dotHandoffStatus, sendDotHandoff } from '../lib/dot-handoff.mjs';
+import { createTask, claimTask, recoverDotTasks } from '../lib/dot.mjs';
+import { dotHandoffStatus, notifyDotOfNewTask } from '../lib/dot-handoff.mjs';
 
-test('Dot handoff sends only once to the configured mailbox and leaves the task available to claim',async()=>{
-  process.env.DOT_SESSION_SECRET='test-handoff';
+test('Only new cards send an ID-only notification and mail failures preserve the board',async()=>{
   const db=new PGlite();
-  const id='94fd1cfb-444a-4f94-b678-713f58f6acbc';
   const sent=[];
-  const transport=()=>({verify:async()=>{},close(){},async sendMail(message){
+  const env={DOT_NOTIFICATION_ENABLED:'1',DOT_NOTIFICATION_SMTP_PASSWORD:'mock-secret'};
+  const transportFactory=()=>({close(){},async sendMail(message){
     sent.push(message);
     return {accepted:[message.to],messageId:'<test>'};
   }});
+  const notificationOptions={env,transportFactory};
+  const requestId=randomUUID();
+  const create=(options)=>createTask(db,null,{additional_prompt:'Private task text'},'post',undefined,options);
   try{
     for(const file of ['dot.sql','dot-handoff.sql'])await db.exec(await readFile(new URL('../db/'+file,import.meta.url),'utf8'));
-    await db.query("INSERT INTO dot_tasks(id,snapshot,inputs) VALUES ($1,'{}','{}')",[id]);
-    await assert.rejects(sendDotHandoff(db,id,'https://workspace.example',transport));
-    await connectDotGmail(db,{sender:'owner@gmail.com',recipient:'test@workspace.dotmail.com',password:'abcdefghijklmnop'},transport);
-    const attempts=await Promise.allSettled(Array.from({length:2},()=>sendDotHandoff(db,id,'https://workspace.example',transport)));
-    assert.equal(attempts.filter(result=>result.status==='fulfilled').length,1);
+    const ids=await Promise.all([create({requestId,notificationOptions}),create({requestId,notificationOptions})]);
+    assert.deepEqual(ids,[requestId,requestId]);
+    assert.deepEqual(sent,[{
+      from:'faberlab@inbox.ru',to:'pld-faberlab@dotmail.com',subject:'Faber Lab: проверить доску',text:requestId,
+    }]);
+    assert.equal((await dotHandoffStatus(db,requestId)).status,'sent');
+
+    await db.query("UPDATE dot_tasks SET inputs=$2 WHERE id=$1",[requestId,JSON.stringify({edited:true})]);
+    await claimTask(db,requestId,'dot');
+    await db.query("UPDATE dot_tasks SET lease_until=now()-interval '1 minute' WHERE id=$1",[requestId]);
+    await recoverDotTasks(db);
+    await notifyDotOfNewTask(db,requestId,notificationOptions);
     assert.equal(sent.length,1);
-    assert.equal(sent[0].to,'test@workspace.dotmail.com');
-    assert.match(sent[0].text,new RegExp(id));
-    assert.deepEqual(await dotHandoffStatus(db,id),{
-      configured:true, sender:'owner@gmail.com', recipient:'test@workspace.dotmail.com', status:'sent',
-    });
-    const task=await db.query('SELECT status FROM dot_tasks WHERE id=$1',[id]);
-    assert.equal(task.rows[0].status,'new');
+    assert.equal((await db.query('SELECT status FROM dot_tasks WHERE id=$1',[requestId])).rows[0].status,'new');
+
+    let attempts=0;
+    const failing={env,transportFactory:()=>({close(){},async sendMail(){
+      attempts++;
+      throw Object.assign(new Error('SMTP failure'),{code:'EAUTH'});
+    }})};
+    const failed=await create({requestId:randomUUID(),notificationOptions:failing});
+    assert.equal(await create({requestId:failed,notificationOptions:failing}),failed);
+    assert.equal(attempts,1);
+    assert.equal((await dotHandoffStatus(db,failed)).status,'failed');
+    assert.equal((await db.query('SELECT status FROM dot_tasks WHERE id=$1',[failed])).rows[0].status,'new');
+
+    const disabled=await create({notificationOptions:{...notificationOptions,env:{DOT_NOTIFICATION_ENABLED:'1'}}});
+    assert.equal((await dotHandoffStatus(db,disabled)).status,undefined);
+    assert.equal(sent.length,1);
   }finally{await db.close();}
 });

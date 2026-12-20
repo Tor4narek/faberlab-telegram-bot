@@ -165,7 +165,7 @@ function LeadDetail({id,today,onBack,onRecheck}){
   </section>}
   {dialog==='contact'||(dialog&&typeof dialog==='object')?<ContactDialog contact={typeof dialog==='object'?dialog:null} onClose={()=>setDialog(null)} onSave={saveContact}/>:null}
   {dialog==='note'&&<NoteDialog today={today} contacts={data.contacts} messages={data.messages} onClose={()=>setDialog(null)} onSave={saveNote}/>}
-  {dialog==='recheck'&&<LeadTaskDialog lead={lead} createTask={v=>leadApi('task',v.inputs)} onClose={()=>setDialog(null)} onCreated={()=>setNotice('Задача создана на Канбане')}/>}
+  {dialog==='recheck'&&<LeadTaskDialog lead={lead} onClose={()=>setDialog(null)} onCreated={()=>setNotice('Задача создана на Канбане')}/>}
   {['send','resolvedYes','resolvedNo'].includes(dialog)&&<WorkspaceDialog title={dialog==='send'?'Проверить отправку':'Подтвердить результат'} onClose={()=>setDialog(null)} size="wide">
    {dialog==='send'?<><p>{profile?.mail?.from} → {selectedContact?.email}</p><h3>{mail.subject}</h3><p className="lead-pre">{mail.body}</p></>:<p>Вы проверили почтовый ящик? {dialog==='resolvedYes'?'Отметить письмо отправленным.':'Разрешить повторную отправку.'}</p>}
    <DialogActions><button onClick={()=>setDialog(null)}>Отмена</button><button className="primary" disabled={busy} onClick={()=>perform(async()=>{

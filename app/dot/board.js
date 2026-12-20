@@ -97,7 +97,7 @@ export default function Board() {
           const visible=rows.filter(r=>r.status===status&&(!taskKind||(r.snapshot.process==='post'?'post':'leads')===taskKind)&&(filter==='all'||r.status===filter)&&JSON.stringify([r.inputs,r.result,r.snapshot.name]).toLowerCase().includes(search.toLowerCase()));
           return <article key={status}><h3><i className={'status-dot '+status}/>{label} <small>{visible.length}</small></h3>{visible.map(r=><button className="card" key={r.id} onClick={()=>open(r)}>{r.snapshot.name}<small>{[r.inputs.topic||r.inputs.segment,r.inputs.additional_prompt].filter(Boolean).join(' · ')}</small></button>)}</article>;
         })}</section></>}
-      {mode==='detail'&&selected?.status==='new'&&role==='editor'&&button('Передать задачу Dot',()=>setHandoff(selected.id))}
+      {mode==='detail'&&role==='editor'&&button('Уведомление Dot',()=>setHandoff(selected.id))}
       {mode === 'detail' && selected && <ResultDetail {...{selected,role,input,setInput,question,setQuestion,settings,setSettings,channels,preview,setPreview,setMode,origin,refresh,run,act,button,api}}/>}
       {mode==='create'&&!leadTask&&<DotTaskDialog onClose={()=>setMode('board')} onLeads={()=>setLeadTask(true)} createTask={v=>api('tasks',v)} onCreated={taskCreated}/>}
       {mode==='create'&&leadTask&&<LeadTaskDialog onPost={()=>setLeadTask(false)} onClose={()=>{setLeadTask(false);setMode('board');}} onCreated={({id})=>taskCreated(id)}/>}

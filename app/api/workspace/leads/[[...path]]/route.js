@@ -31,7 +31,9 @@ async function handle(req,{params}){
   const body=await req.json();
   if(id==='profile')return json(await saveLeadProfile(db,body.document,body.revision));
   if(id==='task'){
-   return json({id:await createTask(db,null,body,'leads',ownerLabel)});
+   const {request_id,...inputs}=body;
+   if(!request_id)throw new LeadError('Укажите ID запроса. Для создания из Канбана обновите страницу.');
+   return json({id:await createTask(db,null,inputs,'leads',ownerLabel,{requestId:request_id})});
   }
   if(id==='matches'&&action&&sub==='resolve')return json(await resolveMatch(db,action,body.lead_id,who));
   if(id==='matches'&&action&&sub==='dismiss')return json(await dismissMatch(db,action));

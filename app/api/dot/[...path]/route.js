@@ -1,6 +1,6 @@
 import { getPool } from '../../../../lib/db.mjs';
 import { LeadError } from '../../../../lib/leads.mjs';
-import { connectDotGmail,dotHandoffStatus,sendDotHandoff } from '../../../../lib/dot-handoff.mjs';
+import { dotHandoffStatus } from '../../../../lib/dot-handoff.mjs';
 import { workspaceActor } from '../../../../lib/workspace-identity.mjs';
 import { DotError, sessionFor, readSession, createTask, taskById, claimTask, workAction, submitTask, notifyReview, saveReview, reviewAction, prepareCover, deliver, formatted, resolveDelivery, resultExample } from '../../../../lib/dot.mjs';
 import { tg } from '../../../../lib/telegram.mjs';
@@ -37,11 +37,9 @@ async function handle(req, context) {
       const db=getPool();
       const actor=await workspaceActor(db,req);
       if (!actor.owner) return response({error:'Требуются права владельца'},403);
-      const origin=new URL(req.url).origin;
-      if(req.method==='GET'&&!action)return response(await dotHandoffStatus(db,id));
-      if(req.method==='POST'&&req.headers.get('origin')===origin){
-        if(action==='connect'){await connectDotGmail(db,body);return response(await dotHandoffStatus(db,id));}
-        if(action==='send')return response(await sendDotHandoff(db,id,origin));
+      if(req.method==='GET'&&!action){
+        await taskById(db,id);
+        return response(await dotHandoffStatus(db,id));
       }
       return response({error:'Недопустимый запрос'},403);
     }
@@ -82,7 +80,10 @@ async function handle(req, context) {
         const rows = (await db.query("SELECT t.*,CASE WHEN status='working' AND lease_until<now() THEN 'new' WHEN status='sending' AND updated_at<now()-interval '5 minutes' THEN 'unknown' ELSE status END AS status FROM dot_tasks t ORDER BY created_at DESC LIMIT 200")).rows;
         return response({ rows:rows.map(row=>forDot(row,role)) });
       }
-      if (!id && req.method === 'POST' && role === 'editor') return response({ id: await createTask(db, body.template_id, body.inputs,body.kind) });
+      if (!id && req.method === 'POST' && role === 'editor') {
+        if(!body.request_id)throw new DotError('Укажите ID запроса. Для создания из Канбана обновите страницу.');
+        return response({id:await createTask(db,body.template_id,body.inputs,body.kind,undefined,{requestId:body.request_id})});
+      }
       if (id && req.method === 'GET') {
         const row = await taskById(db, id);
         if(action==='screenshot') {

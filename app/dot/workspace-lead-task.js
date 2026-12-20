@@ -1,14 +1,15 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {WorkspaceDialog,WorkspaceField,DialogActions,WorkspaceLoading} from './workspace-ui';
 export async function leadApi(path='',body){
  const res=await fetch('/api/workspace/leads'+(path?'/'+path:''),{method:body===undefined?'GET':'POST',cache:'no-store',
   headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
  const data=await res.json();if(!res.ok)throw Error(data.error||'Ошибка запроса');return data;
 }
-export function LeadTaskDialog({onClose,onCreated,lead,onPost,createTask=v=>leadApi('task',v.inputs)}){
+export function LeadTaskDialog({onClose,onCreated,lead,onPost,createTask=v=>leadApi('task',{...v.inputs,request_id:v.request_id})}){
  const [form,setForm]=useState({segment:'',signal:'',service:'',region:'',count:5,additional_prompt:'',target_domain:lead?.domain||''});
  const [ready,setReady]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const requestId=useRef(null);
  const set=(k,v)=>setForm(f=>({...f,[k]:v}));
  useEffect(()=>{let active=true;leadApi('profile').then(({document:p})=>{
   if(!active)return;
@@ -17,7 +18,8 @@ export function LeadTaskDialog({onClose,onCreated,lead,onPost,createTask=v=>lead
  }).catch(e=>{if(active){setError(e.message);setReady(true);}});return()=>{active=false;};},[]);
  async function submit(e){
   e.preventDefault();setBusy(true);setError('');
-  try{const r=await createTask({kind:'leads',inputs:form});await onCreated?.(r);onClose();}catch(e){setError(e.message);}finally{setBusy(false);}
+  requestId.current??=crypto.randomUUID();
+  try{const r=await createTask({kind:'leads',inputs:form,request_id:requestId.current});await onCreated?.(r);onClose();}catch(e){setError(e.message);}finally{setBusy(false);}
  }
  return <WorkspaceDialog title={lead?'Перепроверить компанию':'Найти клиентов'} onClose={onClose} size="wide">
   {onPost&&<div className="lead-tabs"><button type="button" disabled={busy} onClick={onPost}>Подготовить пост</button><button type="button" className="primary" aria-current="true">Найти лидов</button></div>}
