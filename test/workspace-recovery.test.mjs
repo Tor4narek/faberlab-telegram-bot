@@ -13,7 +13,7 @@ test('Uncertain sends require reconciliation, and review notifications update on
   const query=async(sql,args)=>{const r=await engine.query(sql,args);return {...r,rowCount:r.rows.length||r.affectedRows||0};};
   const db={query,connect:async()=>({query,release(){}})};
   const original=globalThis.fetch, calls=[];
-  process.env.TELEGRAM_BOT_TOKEN='test';process.env.EDITOR_CHAT_ID='-10055';
+  process.env.EDITOR_POSTS_TOPIC_ID='78';process.env.TELEGRAM_BOT_TOKEN='test';process.env.EDITOR_CHAT_ID='-10055';
   let failSend=false;
   globalThis.fetch=async(url,options)=>{
     const method=url.split('/').at(-1);calls.push(method);

@@ -23,6 +23,7 @@ test('render job makes a branded fallback and stores Telegram file_id', async ()
   const jobId = (await db.query('SELECT id FROM jobs')).rows[0].id;
   process.env.TELEGRAM_BOT_TOKEN = 'fake-token';
   process.env.EDITOR_CHAT_ID = '-1001234567890';
+  process.env.EDITOR_POSTS_TOPIC_ID = '78';
   process.env.ENABLE_AUTOMATIC_SCREENSHOTS = '0';
   const oldFetch = globalThis.fetch;
   const methods = [];
@@ -30,6 +31,8 @@ test('render job makes a branded fallback and stores Telegram file_id', async ()
     methods.push(url.split('/').at(-1));
     if (url.endsWith('/sendPhoto')) {
       assert.equal(options.body.get('chat_id'), '-1001234567890');
+      assert.equal(options.body.get('message_thread_id'), '78');
+      assert.equal(JSON.parse(options.body.get('reply_markup')).inline_keyboard[0][0].text, 'Открыть посты');
       const png = Buffer.from(await options.body.get('photo').arrayBuffer());
       assert.ok(png.length > 5000);
       assert.equal(png.readUInt32BE(16), 1200);
@@ -44,7 +47,7 @@ test('render job makes a branded fallback and stores Telegram file_id', async ()
     const saved = await getDraft(db, row.id);
     assert.equal(saved.image_file_id, 'photo-1');
     assert.equal(saved.render_status, 'fallback');
-    assert.deepEqual(methods, ['sendPhoto', 'editMessageCaption']);
+    assert.deepEqual(methods, ['sendPhoto']);
     assert.equal((await processRenderJob(db, jobId)).skipped, true);
   } finally { globalThis.fetch = oldFetch; await db.end(); }
 });
