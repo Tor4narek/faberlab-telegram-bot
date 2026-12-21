@@ -106,7 +106,7 @@ try{
   const navigation=page.getByRole('navigation',{name:'Разделы Workspace'});
   for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
     await page.setViewportSize(viewport);
-    for(const [menu,heading] of [['Канбан','В работе.'],['Лиды','Лиды.'],['Настройки','Настройки.']]){
+    for(const [menu,heading] of [['Канбан','Канбан'],['Лиды','Лиды'],['Настройки','Настройки']]){
       await navigation.getByRole('button',{name:new RegExp(menu)}).click();
       await page.getByRole('heading',{name:heading,exact:true}).waitFor();
       const bounds=await page.evaluate(()=>({width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth}));
@@ -125,7 +125,7 @@ try{
   assert.match(request_id,/^[0-9a-f-]{36}$/i);
   assert.deepEqual(taskBody,{kind:'post',inputs:{additional_prompt:'Найди инструмент для интернет-магазина'}});
   await page.getByRole('navigation',{name:'Разделы Workspace'}).getByRole('button',{name:/Посты/}).click();
-  await page.getByRole('heading',{name:'Посты.'}).waitFor();
+  await page.getByRole('heading',{name:'Посты'}).waitFor();
   assert.equal(await page.locator('.block-editor').count(),0,'Список должен открываться первым');
   if(screenshots)await page.screenshot({path:join(screenshots,'posts-list.png')});
   await page.getByRole('button',{name:/Новый пост/}).click();
@@ -528,11 +528,11 @@ try{
   await page.getByText('Опубликовано',{exact:true}).first().waitFor();assert.equal(publishes,1);
   assert.match([...rows.values()][0].document.markdown,/Новая версия/);assert.deepEqual(errors,[]);
   await page.getByRole('button',{name:'К списку постов'}).click();
-  await page.getByRole('heading',{name:'Посты.'}).waitFor();
+  await page.getByRole('heading',{name:'Посты'}).waitFor();
   await page.locator('.result-card').first().click();
   await page.locator('.block-editor').waitFor();
   await page.getByRole('button',{name:'К списку постов'}).click();
-  await page.reload();await page.getByRole('heading',{name:'Посты.'}).waitFor();
+  await page.reload();await page.getByRole('heading',{name:'Посты'}).waitFor();
   await page.getByRole('button',{name:/Новый пост/}).click();
   await page.getByRole('button',{name:'Markdown',exact:true}).click();
   assert.equal(await page.getByLabel('Версия текста').count(),0);

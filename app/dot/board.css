@@ -3,3 +3,40 @@
 @media(max-width:1000px){.dot-board{padding-left:200px}.dot-board nav{width:176px;padding-inline:10px}.dot-board nav:before{width:130px;left:20px}.result-grid,.settings-grid{grid-template-columns:1fr}}@media(max-width:700px){.dot-board{padding:0 16px 24px}.dot-board > header{height:auto;min-height:72px;flex-wrap:wrap;gap:8px;padding-block:12px}.dot-board nav{position:static;width:auto;padding:16px 0;flex-direction:row;overflow-x:auto;background:transparent;border:0}.dot-board nav:before,.nav-foot{display:none}.dot-board nav button{white-space:nowrap;padding:10px 12px}.dot-board nav button span{display:none}.workspace-content{padding-top:10px}.dot-board h2{font-size:36px}.section-head .sticker{display:none}.field-grid{grid-template-columns:1fr}.filters{flex-direction:column}.filters select{max-width:none}.dot-board .panel{padding:var(--ws-space-4)}}@media(prefers-reduced-motion:reduce){.dot-board button{transition:none}}
 
 .post-thumbnail{width:100%;height:180px;object-fit:cover;border-radius:14px;margin-bottom:16px}
+
+.dot-board > .workspace-account-bar {
+  height: auto;
+  min-height: 56px;
+  padding-block: 8px;
+  justify-content: flex-end;
+  border: 0;
+}
+
+.dot-board > .workspace-content {
+  padding-top: 12px;
+}
+
+.dot-board .workspace-section-head {
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  margin-bottom: 16px;
+}
+
+.dot-board .workspace-section-head h1 {
+  margin: 0;
+  font-size: clamp(24px, 2.4vw, 32px);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -.025em;
+}
+
+.dot-board .workspace-section-head .toolbar {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+
+.dot-board .workspace-section-head .toolbar > :is(button, select) {
+  width: auto;
+  margin: 0;
+}

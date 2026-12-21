@@ -136,7 +136,7 @@ export default function WorkspacePosts({onExit,themeControl}) {
   return <section className="workspace-posts">
     {notice&&<p role="status" className="notice">{notice}</p>}
     {deleteDialog}
-    <div className="section-head"><div><small>FABER LAB / КОНТЕНТ</small><h2>Посты.</h2><p>Редактор, обложки и публикации.</p></div>
+    <div className="section-head workspace-section-head"><h1>Посты</h1>
       <div className="post-list-actions">{canManage&&<button onClick={()=>setDeliverySettings(true)}>Настройки публикации</button>}
         {canManage&&<button onClick={()=>setAccessOpen(true)}>Доступ</button>}{canPartners&&<button onClick={()=>setPartnersOpen(true)}>Боты</button>}
         <button className="primary-action" onClick={()=>{setEditorKey(k=>k+1);setCreating(true);setNewUrl();}}>＋ Новый пост</button></div></div>
@@ -682,7 +682,7 @@ function PostEditor({id:initialId,destinations,templates,canManageTemplates,onTe
     <div className={'post-drawer-layer '+(settingsOpen?'is-open':'')} aria-hidden={!settingsOpen} inert={!settingsOpen}>
       <button className="post-drawer-backdrop" aria-label="Закрыть настройки" onClick={()=>setSettingsOpen(false)}/>
       <aside id="post-settings-drawer" className="post-drawer" aria-label="Настройки поста">
-        <div className="post-drawer-head"><div><small>FABER LAB / ПОСТ</small><h2>Настройки</h2></div><button type="button" aria-label="Закрыть панель" onClick={()=>setSettingsOpen(false)}>✕</button></div>
+        <div className="post-drawer-head"><h2>Настройки</h2><button type="button" aria-label="Закрыть панель" onClick={()=>setSettingsOpen(false)}>✕</button></div>
       <div className="post-options">
         {canManageTemplates&&<button type="button" onClick={()=>{setSettingsOpen(false);openTemplateForm();}}>Сохранить как шаблон</button>}
 

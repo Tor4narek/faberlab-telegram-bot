@@ -228,7 +228,7 @@ export default function WorkspaceLeads({onTaskCreated}){
   return true;
  }).sort((a,b)=>(next(a)||'9999').localeCompare(next(b)||'9999'));
  return <div className="workspace-ui lead-workspace">
-  <div className="lead-detail-head"><div><small className="lead-eyebrow">FABER LAB / КЛИЕНТЫ</small><h2>Лиды.</h2><p className="lead-muted">Компании, исследования и переписка в одном месте.</p></div>
+  <div className="section-head workspace-section-head"><h1>Лиды</h1>
    <div className="lead-actions"><button onClick={()=>setView('profile')}>Профиль студии</button><button onClick={()=>setDialog('matches')}>Совпадения</button><button className="primary" onClick={()=>setDialog('task')}>+ Найти клиентов</button></div></div>
   <Notice error={error}/>{error&&<button onClick={load}>Повторить</button>}
   <div className="lead-tabs">{[['today','Сегодня'],['overdue','Просрочено'],['all','Все'],['contact','Найти контакт'],['noaction','Без действия']].map(([k,l])=>

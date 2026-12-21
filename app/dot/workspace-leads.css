@@ -1,5 +1,4 @@
-.lead-workspace {max-width:1450px;margin:0 auto}
-.lead-workspace .lead-eyebrow {letter-spacing:.14em;font-size:10px;font-weight:700;color:var(--ws-muted)}
+.lead-workspace {max-width:1450px}
 .lead-workspace h2 {margin:8px 0;font-size:clamp(30px,4vw,48px);line-height:1.15;letter-spacing:-.04em}
 .lead-workspace h3 {margin:0 0 12px;font-size:18px;line-height:1.35}
 .lead-workspace h4 {margin:6px 0;font-size:15px}

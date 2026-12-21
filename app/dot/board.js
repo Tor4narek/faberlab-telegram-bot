@@ -101,22 +101,32 @@ export default function Board() {
     </form>
   </main>;
   return <main className="dot-board">
-    <header><div><small>FABER LAB</small><h1>Workspace<span className="brand-dot">.</span></h1></div><div className="workspace-header-actions">{themeControl}{button('Выйти', async () => { await api('logout', {}); setRole('guest'); setMode('board'); })}</div></header>
+    <header className="workspace-account-bar"><div className="workspace-header-actions">{themeControl}{button('Выйти', async () => { await api('logout', {}); setRole('guest'); setMode('board'); })}</div></header>
     {error && <p role="alert" className="error">{error}</p>}
-      <nav aria-label="Разделы Workspace">{[['board','Канбан','01'],['posts','Посты','02'],['leads','Лиды','03'],['settings','Настройки','04']].filter(([key])=>role==='editor'||(role==='workspace'?key==='posts'||key==='leads'&&leadAccess:key==='board')).map(([key,label,num])=><button key={key} className={mode===key?'active':''} onClick={()=>run(()=>navigate(key))}><span>{num}</span>{label}</button>)}<div className="nav-foot">Faber Lab team<br/><small>Идеи переходят в работу.</small></div></nav>
+      <nav aria-label="Разделы Workspace">{[['board','Канбан'],['posts','Посты'],['leads','Лиды'],['settings','Настройки']].filter(([key])=>role==='editor'||(role==='workspace'?key==='posts'||key==='leads'&&leadAccess:key==='board')).map(([key,label])=><button key={key} className={mode===key?'active':''} onClick={()=>run(()=>navigate(key))}>{label}</button>)}</nav>
       <div className="workspace-content">
       {notice && <p role="status" className="notice">{notice}</p>}
-      {['board','companies'].includes(mode) && <div className="section-head"><div><small>FABER LAB / {mode==='board'?'ЗАДАЧИ':mode==='posts'?'КОНТЕНТ':'ИССЛЕДОВАНИЯ'}</small><h2>{mode==='board'?'В работе.':mode==='posts'?'Посты.':'Компании.'}</h2><p>{mode==='board'?'От идеи до результата — вместе с Dot.':mode==='posts'?'Текст, обложка и публикация в Telegram.':'Сайты, наблюдения и персональные письма.'}</p></div><span className="sticker">{rows.filter(r=>r.status==='review').length} на проверке ↗</span></div>}
+      {mode==='board'&&<div className="section-head workspace-section-head">
+        <h1>Канбан</h1>
+        <div className="toolbar">
+          <select aria-label="Тип задачи" value={taskKind} onChange={event=>setTaskKind(event.target.value)}>
+            <option value="">Все задачи</option><option value="post">Посты</option><option value="leads">Лиды</option>
+          </select>
+          {button('Обновить',refresh)}
+          {role==='editor'&&button('+ Добавить задачу',()=>setMode('create'))}
+        </div>
+      </div>}
+      {mode==='companies'&&<div className="section-head workspace-section-head"><h1>Компании</h1></div>}
       {['board','companies'].includes(mode) && <div className="filters"><input aria-label="Поиск" placeholder="Поиск по названию или содержанию…" value={search} onChange={e=>setSearch(e.target.value)}/>{mode!=='posts'&&<select aria-label="Статус" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Все статусы</option>{Object.entries(names).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select>}</div>}
       {mode==='posts' && ['editor','workspace'].includes(role) && <WorkspacePosts themeControl={themeControl} onExit={()=>setMode(role==='workspace'?'posts':'board')}/>}
       {mode==='leads'&&leadAccess&&<WorkspaceLeads onTaskCreated={id=>{if(id)setHandoff(id);}}/>}
       {mode==='companies' && <div className="result-grid">{[...rows,...legacy].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).filter(r=>r.snapshot.process===(mode==='posts'?'post':'email')&&(r.result||r.history?.some(h=>h.result))&&(filter==='all'||r.status===filter)&&JSON.stringify([r.inputs,r.result,r.snapshot.name]).toLowerCase().includes(search.toLowerCase())).map(r=><button className="result-card" key={(r.source||'dot')+r.id} onClick={()=>open(r)}>{r.image_ready&&<img className='post-thumbnail' loading='lazy' alt='Обложка' src={'/api/dot/posts/'+r.id+'/image'}/>}<span className={'status '+r.status}>{mode==='posts'?(r.status==='done'&&!!(r.external_id||r.publication_message_id)?'Опубликовано':'Черновик'):names[r.status]}</span><h3>{r.result?.title||r.result?.company_name||r.snapshot.name}</h3><p>{r.result?.analysis||r.result?.paragraphs?.[0]||'Открыть сохранённый результат'}</p><small>{new Date(r.created_at).toLocaleDateString('ru-RU')} <span>Открыть ↗</span></small></button>)}<div className="empty-card"><h3>Результаты по компаниям</h3><p>Здесь доступны сохранённые исследования и письма.</p></div></div>}
       {mode==='settings' && <WorkspaceSettings api={api} run={run} channels={channels} refresh={refresh} notice={setNotice}/>}
-      {mode === 'board' && <><div className="toolbar"><select aria-label="Тип задачи" value={taskKind} onChange={e=>setTaskKind(e.target.value)} style={{width:'auto',marginInlineEnd:8}}><option value="">Все задачи</option><option value="post">Посты</option><option value="leads">Лиды</option></select>{button('Обновить', refresh)}{role === 'editor' && button('+ Добавить задачу', async () => { setMode('create'); })}</div>
+      {mode === 'board' &&
         <section className="columns">{Object.entries(names).map(([status,label]) => {
           const visible=rows.filter(r=>r.status===status&&(!taskKind||(r.snapshot.process==='post'?'post':'leads')===taskKind)&&(filter==='all'||r.status===filter)&&JSON.stringify([r.inputs,r.result,r.snapshot.name]).toLowerCase().includes(search.toLowerCase()));
           return <article key={status}><h3><i className={'status-dot '+status}/>{label} <small>{visible.length}</small></h3>{visible.map(r=><button className="card" key={r.id} onClick={()=>open(r)}>{r.snapshot.name}<small>{[r.inputs.topic||r.inputs.segment,r.inputs.additional_prompt].filter(Boolean).join(' · ')}</small></button>)}</article>;
-        })}</section></>}
+        })}</section>}
       {mode==='detail'&&role==='editor'&&button('Уведомление Dot',()=>setHandoff(selected.id))}
       {mode === 'detail' && selected && <ResultDetail {...{selected,role,input,setInput,question,setQuestion,settings,setSettings,channels,preview,setPreview,setMode,origin,refresh,run,act,button,api}}/>}
       {mode==='create'&&!leadTask&&<DotTaskDialog onClose={()=>setMode('board')} onLeads={()=>setLeadTask(true)} createTask={v=>api('tasks',v)} onCreated={taskCreated}/>}
