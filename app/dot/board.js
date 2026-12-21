@@ -12,6 +12,7 @@ import { resultExample } from '../../lib/dot-example';
 import { useWorkspaceTheme } from './workspace-theme';
 import './board.css';
 import './workspace-ui.css';
+import './workspace-login.css';
 export default function Board() {
   const themeControl=useWorkspaceTheme();
   const [role,setRole] = useState(null), [password,setPassword] = useState(''), [rows,setRows] = useState([]), [channels,setChannels] = useState([]);
@@ -77,12 +78,31 @@ export default function Board() {
   const open = (r,from=mode) => { setOrigin(from); setPreview(null); setNotice(''); select(r); setInput(JSON.stringify(r.result || [...(r.history||[])].reverse().find(h=>h.result)?.result || {}, null, 2)); setSettings(JSON.stringify({...r.snapshot,...r.settings},null,2)); setQuestion(''); setMode('detail'); };
   const taskCreated=id=>{setLeadTask(false);setMode('board');if(id)setHandoff(id);run(refresh);};
   const button = (label, fn) => <button disabled={busy} onClick={() => run(fn)}>{label}</button>;
+  if(!role||role==='guest')return <main className="workspace-login dot-board">
+    <form className="workspace-login-form" aria-labelledby="workspace-login-title" onSubmit={event=>{
+      event.preventDefault();
+      run(async()=>{
+        await api('login',{password});
+        setPassword('');
+        await refresh();
+      });
+    }}>
+      <img className="workspace-login-logo" src="/workspace/faber-logo.svg" alt="Faber Lab" width={184} height={14}/>
+      <h1 id="workspace-login-title">Вход в Workspace</h1>
+      <div className="workspace-login-controls">
+        <input type="password" aria-label="Пароль" placeholder="Пароль" name="password"
+          autoComplete="current-password" required value={password}
+          aria-invalid={error?true:undefined} aria-describedby={error?'workspace-login-error':undefined}
+          onChange={event=>{setPassword(event.target.value);if(error)setError('');}}/>
+        {error&&<p id="workspace-login-error" role="alert" className="error">{error}</p>}
+        <button type="submit" className="primary-action" disabled={busy}>Войти</button>
+        {telegramLogin&&<a href="/api/workspace/auth/telegram">Войти через Telegram</a>}
+      </div>
+    </form>
+  </main>;
   return <main className="dot-board">
-    <header><div><small>FABER LAB</small><h1>Workspace<span className="brand-dot">.</span></h1></div><div className="workspace-header-actions">{themeControl}{role && role !== 'guest' && button('Выйти', async () => { await api('logout', {}); setRole('guest'); setMode('board'); })}</div></header>
+    <header><div><small>FABER LAB</small><h1>Workspace<span className="brand-dot">.</span></h1></div><div className="workspace-header-actions">{themeControl}{button('Выйти', async () => { await api('logout', {}); setRole('guest'); setMode('board'); })}</div></header>
     {error && <p role="alert" className="error">{error}</p>}
-    {(!role || role === 'guest') ? <form onSubmit={e => { e.preventDefault(); run(async () => { await api('login',{password}); setPassword(''); await refresh(); }); }}>
-      <div className="login-mark">F / L</div><h2>Ваше рабочее<br/>пространство.</h2><p>Контент, исследования и задачи Dot в одном месте.</p>{telegramLogin&&<a href="/api/workspace/auth/telegram">Войти через Telegram ↗</a>}<input type="password" placeholder="Пароль Dot или редактора" value={password} onChange={e => setPassword(e.target.value)} /><button disabled={busy}>Войти</button>
-    </form> : <>
       <nav aria-label="Разделы Workspace">{[['board','Канбан','01'],['posts','Посты','02'],['leads','Лиды','03'],['settings','Настройки','04']].filter(([key])=>role==='editor'||(role==='workspace'?key==='posts'||key==='leads'&&leadAccess:key==='board')).map(([key,label,num])=><button key={key} className={mode===key?'active':''} onClick={()=>run(()=>navigate(key))}><span>{num}</span>{label}</button>)}<div className="nav-foot">Faber Lab team<br/><small>Идеи переходят в работу.</small></div></nav>
       <div className="workspace-content">
       {notice && <p role="status" className="notice">{notice}</p>}
@@ -103,6 +123,6 @@ export default function Board() {
       {mode==='create'&&leadTask&&<LeadTaskDialog onPost={()=>setLeadTask(false)} onClose={()=>{setLeadTask(false);setMode('board');}} onCreated={({id})=>taskCreated(id)}/>}
       {handoff&&<DotHandoffDialog id={handoff} onClose={()=>setHandoff('')}/>}
       {mode === 'channels' && <section><h2>Telegram-каналы</h2>{channels.map(c => <p key={c.id}>{c.label}</p>)}<input value={channel} onChange={e => setChannel(e.target.value)} placeholder="@channel или ID" />{button('Подключить', async () => { await api('channels',{id:channel}); await refresh(); setChannel(''); })}</section>}
-    </div></>}
+    </div>
   </main>;
 }
