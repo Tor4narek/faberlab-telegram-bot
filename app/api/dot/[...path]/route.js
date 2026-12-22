@@ -29,7 +29,7 @@ async function handle(req, context) {
     const body = req.method === 'POST' && !multipart ? await req.json() : {};
     if (resource === 'login' && req.method === 'POST') {
       const token = sessionFor(body.password);
-      return Response.json({ role: readSession(token) }, { headers: { 'Set-Cookie': 'dot_session=' + token + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800' + (new URL(req.url).protocol === 'https:' ? '; Secure' : ''), 'Cache-Control': 'no-store' } });
+      return Response.json({ role: readSession(token) }, { headers: { 'Set-Cookie': 'dot_session=' + token + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + (readSession(token) === 'dot' ? 2592000 : 28800) + (new URL(req.url).protocol === 'https:' ? '; Secure' : ''), 'Cache-Control': 'no-store' } });
     }
     if (resource === 'logout') return Response.json({ ok: true }, { headers: { 'Set-Cookie': 'dot_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' } });
     if (!role) return response({ error: 'Войдите в систему' }, 401);
