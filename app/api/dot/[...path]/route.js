@@ -2,15 +2,15 @@ import { getPool } from '../../../../lib/db.mjs';
 import { LeadError } from '../../../../lib/leads.mjs';
 import { dotHandoffStatus } from '../../../../lib/dot-handoff.mjs';
 import { workspaceActor } from '../../../../lib/workspace-identity.mjs';
-import { DotError, sessionFor, readSession, createTask, taskById, claimTask, workAction, submitTask, notifyReview, saveReview, reviewAction, prepareCover, deliver, formatted, resolveDelivery, resultExample } from '../../../../lib/dot.mjs';
+import { DotError, sessionFor, readSession, createTask, taskById, claimTask, workAction, saveReview, reviewAction, prepareCover, deliver, formatted, resolveDelivery, resultExample } from '../../../../lib/dot.mjs';
 import { tg } from '../../../../lib/telegram.mjs';
 import { mailConfig, saveMail, mailTransport, saveThreads } from '../../../../lib/connections.mjs';
 import { legacyPost, legacyAction } from '../../../../lib/legacy-posts.mjs';
 import {uploadScreenshot,MAX_SCREENSHOT_BYTES} from '../../../../lib/task-screenshot.mjs';
 import { workspaceReady, syncSource, hydrateCover } from '../../../../lib/workspace-posts.mjs';
-import { requestPostReview } from '../../../../lib/workspace-events.mjs';
 import { dispatchWorkspaceEvents } from '../../../../lib/workspace-dispatch.mjs';
 import { requestPostCover } from '../../../../lib/workspace-cover.mjs';
+import { submitDotResult } from '../../../../lib/dot-submit.mjs';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -110,22 +110,7 @@ async function handle(req, context) {
         if (role === 'dot' && action === 'claim') return response({ row: await claimTask(db, id, 'dot') });
         if (role === 'dot' && ['heartbeat','release','block'].includes(action)) return response({ row: await workAction(db, id, 'dot', body.attempt, action, body.question) });
         if (role === 'dot' && action === 'result') {
-          const row = await submitTask(db, id, 'dot', body.attempt, body.result);
-          if (!row.duplicate) {
-            if (row.snapshot.process === 'post' && row.snapshot.cover === 'faber' && !await workspaceReady(db)) {
-              await prepareCover(db, id, row.revision).catch(error => console.error('Обложка Dot', error.message));
-            }
-            if (row.snapshot.process !== 'post' || !await workspaceReady(db))
-              await notifyReview(row, db).catch(error => console.error('Уведомление Dot', error.message));
-          }
-          if (row.snapshot.process === 'post' && await workspaceReady(db)) {
-            const post = await hydrateCover(db,await syncSource(db,'dot',id));
-            await requestPostCover(db,post);
-            await requestPostReview(db,post.id);
-            await dispatchWorkspaceEvents(db).catch(error => console.error('Очередь Workspace',error.message));
-            return response({row,post_id:post.id,version:post.revision,cover_status:post.document.cover.mode==='none'?'none':post.document.cover.assetId?'ready':'pending'});
-          }
-          return response({ row });
+          return response(await submitDotResult(db,id,'dot',body.attempt,body.result));
         }
         if (role === 'editor') {
           if (action === 'review') {

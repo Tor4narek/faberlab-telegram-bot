@@ -24,6 +24,7 @@
     "@mdxeditor/editor": "^4.6.4",
     "@sparticuz/chromium": "^147.0.0",
     "@vercel/blob": "^2.9.0",
+    "ajv": "^8.20.0",
     "heic2any": "^0.0.4",
     "jose": "^6.3.1",
     "katex": "^0.19.1",
