@@ -4,6 +4,7 @@ import { initializeDot } from '../lib/dot.mjs';
 const db = getPool();
 await db.query(await readFile(new URL('../db/dot.sql', import.meta.url), 'utf8'));
 await db.query(await readFile(new URL('../db/workspace-leads.sql', import.meta.url), 'utf8'));
+await db.query(await readFile(new URL('../db/workspace-removals.sql', import.meta.url), 'utf8'));
 await db.query(await readFile(new URL('../db/dot-handoff.sql', import.meta.url), 'utf8'));
 await initializeDot(db);
 await db.end();

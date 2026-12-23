@@ -8,6 +8,7 @@ try {
   await db.query(await readFile(new URL('../db/workspace-post-templates.sql',import.meta.url),'utf8'));
   await db.query(await readFile(new URL('../db/workspace-post-removal.sql',import.meta.url),'utf8'));
   await db.query(await readFile(new URL('../db/workspace-leads.sql',import.meta.url),'utf8'));
+  await db.query(await readFile(new URL('../db/workspace-removals.sql',import.meta.url),'utf8'));
   await db.query(await readFile(new URL('../db/dot-handoff.sql',import.meta.url),'utf8'));
   await initializeDot(db);
   await syncAllSources(db);

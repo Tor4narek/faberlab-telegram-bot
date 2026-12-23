@@ -11,6 +11,8 @@ import { workspaceReady, syncSource, hydrateCover } from '../../../../lib/worksp
 import { dispatchWorkspaceEvents } from '../../../../lib/workspace-dispatch.mjs';
 import { requestPostCover } from '../../../../lib/workspace-cover.mjs';
 import { submitDotResult } from '../../../../lib/dot-submit.mjs';
+import { removeTask } from '../../../../lib/workspace-removals.mjs';
+import { actorKey } from '../../../../lib/workspace-identity.mjs';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -43,7 +45,17 @@ async function handle(req, context) {
       }
       return response({error:'Недопустимый запрос'},403);
     }
-    if(role==='workspace'&&resource!=='me')return response({error:'Недостаточно прав'},403);
+    if(resource==='tasks'&&id&&action==='delete'&&req.method==='POST'){
+      const origin=req.headers.get('origin');
+      if(!origin||new URL(origin).host!==new URL(req.url).host)return response({error:'Forbidden'},403);
+      const db=getPool(),actor=await workspaceActor(db,req);
+      if(!actor.owner)return response({error:'Требуются права владельца'},403);
+      return response(await removeTask(db,id,actorKey(actor)));
+    }
+    if(role==='workspace'&&resource!=='me'){
+      const ownerRead=resource==='tasks'&&req.method==='GET'&&(await workspaceActor(getPool(),req)).owner;
+      if(!ownerRead)return response({error:'Недостаточно прав'},403);
+    }
     const db = getPool();
     if (resource === 'me') return response({ role });
     if(resource==='posts'&&role==='editor') {
@@ -77,7 +89,7 @@ async function handle(req, context) {
     }
     if (resource === 'tasks') {
       if (!id && req.method === 'GET') {
-        const rows = (await db.query("SELECT t.*,CASE WHEN status='working' AND lease_until<now() THEN 'new' WHEN status='sending' AND updated_at<now()-interval '5 minutes' THEN 'unknown' ELSE status END AS status FROM dot_tasks t ORDER BY created_at DESC LIMIT 200")).rows;
+        const rows = (await db.query("SELECT t.*,CASE WHEN status='working' AND lease_until<now() THEN 'new' WHEN status='sending' AND updated_at<now()-interval '5 minutes' THEN 'unknown' ELSE status END AS status FROM dot_tasks t WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 200")).rows;
         return response({ rows:rows.map(row=>forDot(row,role)) });
       }
       if (!id && req.method === 'POST' && role === 'editor') {

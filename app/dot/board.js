@@ -13,6 +13,7 @@ import { useWorkspaceTheme } from './workspace-theme';
 import './board.css';
 import './workspace-ui.css';
 import './workspace-login.css';
+import RemoveCardDialog from './remove-card-dialog';
 export default function Board() {
   const themeControl=useWorkspaceTheme();
   const [role,setRole] = useState(null), [password,setPassword] = useState(''), [rows,setRows] = useState([]), [channels,setChannels] = useState([]);
@@ -22,6 +23,7 @@ export default function Board() {
   const [legacy,setLegacy]=useState([]);
   const [leadAccess,setLeadAccess]=useState(false),[leadTask,setLeadTask]=useState(false);
   const [handoff,setHandoff]=useState(''),[taskKind,setTaskKind]=useState('');
+  const [removal,setRemoval]=useState(null);
   const [origin,setOrigin]=useState('board'), [search,setSearch]=useState(''), [filter,setFilter]=useState('all'), [preview,setPreview]=useState(null), [notice,setNotice]=useState('');
   async function api(path, body) {
     const r = await fetch('/api/dot/' + path, { method: body === undefined ? 'GET' : 'POST', headers: body === undefined ? {} : { 'Content-Type':'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -31,7 +33,8 @@ export default function Board() {
     const me = await api('me'); setRole(me.role);
     if(me.role==='workspace'){
       const owner=await leadApi('profile').then(()=>true).catch(()=>false);setLeadAccess(owner);
-      const u=new URL(location.href);setMode(owner&&u.searchParams.get('workspace')==='leads'?'leads':'posts');
+      if(owner)setRows((await api('tasks')).rows);
+      const u=new URL(location.href);setMode(owner&&u.searchParams.get('workspace')==='leads'?'leads':owner&&u.searchParams.get('workspace')==='board'?'board':'posts');
       return;
     }
     setLeadAccess(me.role==='editor');
@@ -52,11 +55,11 @@ export default function Board() {
   }, []);
   useEffect(()=>{
     const id=new URL(location.href).searchParams.get('task');
-    if(!['dot','editor'].includes(role)||!id)return;
+    if(!(['dot','editor'].includes(role)||role==='workspace'&&leadAccess)||!id)return;
     let active=true;
     api('tasks/'+encodeURIComponent(id)).then(({row})=>{if(active)open(row,'board');}).catch(e=>{if(active)setError(e.message);});
     return ()=>{active=false;};
-  },[role]);
+  },[role,leadAccess]);
   async function run(fn) { setBusy(true); setError(''); try { await fn(); } catch(e) { setError(e.message); } finally { setBusy(false); } }
   async function navigate(key) {
     const pending=[];
@@ -65,6 +68,7 @@ export default function Board() {
     {const u=new URL(location.href);
       if(key!=='posts'){u.pathname='/dot';u.searchParams.delete('post');u.searchParams.delete('new');u.searchParams.delete('lead');u.searchParams.delete('task');u.searchParams.delete('workspace');if(key==='leads')u.searchParams.set('workspace','leads');}
       else if(!u.pathname.startsWith('/dot/posts/'))u.searchParams.set('workspace','posts');
+      if(key==='board'&&role==='workspace')u.searchParams.set('workspace','board');
       history.replaceState({},'',u);
     }
     setMode(key);setSearch('');setFilter('all');setNotice('');await refresh();
@@ -103,7 +107,7 @@ export default function Board() {
   return <main className="dot-board">
     <header className="workspace-account-bar"><div className="workspace-header-actions">{themeControl}{button('Выйти', async () => { await api('logout', {}); setRole('guest'); setMode('board'); })}</div></header>
     {error && <p role="alert" className="error">{error}</p>}
-      <nav aria-label="Разделы Workspace">{[['board','Канбан'],['posts','Посты'],['leads','Лиды'],['settings','Настройки']].filter(([key])=>role==='editor'||(role==='workspace'?key==='posts'||key==='leads'&&leadAccess:key==='board')).map(([key,label])=><button key={key} className={mode===key?'active':''} onClick={()=>run(()=>navigate(key))}>{label}</button>)}</nav>
+      <nav aria-label="Разделы Workspace">{[['board','Канбан'],['posts','Посты'],['leads','Лиды'],['settings','Настройки']].filter(([key])=>role==='editor'||(role==='workspace'?key==='posts'||['board','leads'].includes(key)&&leadAccess:key==='board')).map(([key,label])=><button key={key} className={mode===key?'active':''} onClick={()=>run(()=>navigate(key))}>{label}</button>)}</nav>
       <div className="workspace-content">
       {notice && <p role="status" className="notice">{notice}</p>}
       {mode==='board'&&<div className="section-head workspace-section-head">
@@ -125,13 +129,17 @@ export default function Board() {
       {mode === 'board' &&
         <section className="columns">{Object.entries(names).map(([status,label]) => {
           const visible=rows.filter(r=>r.status===status&&(!taskKind||(r.snapshot.process==='post'?'post':'leads')===taskKind)&&(filter==='all'||r.status===filter)&&JSON.stringify([r.inputs,r.result,r.snapshot.name]).toLowerCase().includes(search.toLowerCase()));
-          return <article key={status}><h3><i className={'status-dot '+status}/>{label} <small>{visible.length}</small></h3>{visible.map(r=><button className="card" key={r.id} onClick={()=>open(r)}>{r.snapshot.name}<small>{[r.inputs.topic||r.inputs.segment,r.inputs.additional_prompt].filter(Boolean).join(' · ')}</small></button>)}</article>;
+          return <article key={status}><h3><i className={'status-dot '+status}/>{label} <small>{visible.length}</small></h3>{visible.map(r=><div className="board-card-wrap" key={r.id}><button className="card" onClick={()=>open(r)}>{r.snapshot.name}<small>{[r.inputs.topic||r.inputs.segment,r.inputs.additional_prompt].filter(Boolean).join(' · ')}</small></button>{(role==='editor'||role==='workspace'&&leadAccess)&&<button className="board-card-remove" aria-label={'Удалить задачу '+r.snapshot.name} title="Удалить задачу" onClick={()=>setRemoval(r)}>×</button>}</div>)}</article>;
         })}</section>}
       {mode==='detail'&&role==='editor'&&button('Уведомление Dot',()=>setHandoff(selected.id))}
+      {mode==='detail'&&(role==='editor'||role==='workspace'&&leadAccess)&&selected.source!=='drafts'&&<button className="danger-action" onClick={()=>setRemoval(selected)}>Удалить задачу</button>}
       {mode === 'detail' && selected && <ResultDetail {...{selected,role,input,setInput,question,setQuestion,settings,setSettings,channels,preview,setPreview,setMode,origin,refresh,run,act,button,api}}/>}
       {mode==='create'&&!leadTask&&<DotTaskDialog onClose={()=>setMode('board')} onLeads={()=>setLeadTask(true)} createTask={v=>api('tasks',v)} onCreated={taskCreated}/>}
       {mode==='create'&&leadTask&&<LeadTaskDialog onPost={()=>setLeadTask(false)} onClose={()=>{setLeadTask(false);setMode('board');}} onCreated={({id})=>taskCreated(id)}/>}
       {handoff&&<DotHandoffDialog id={handoff} onClose={()=>setHandoff('')}/>}
+      {removal&&<RemoveCardDialog kind="task" name={removal.snapshot.name} onClose={()=>setRemoval(null)} onRemove={async()=>{
+        await api('tasks/'+removal.id+'/delete',{});if(mode==='detail')setMode(origin);setNotice('Задача удалена');await refresh();
+      }}/>}
       {mode === 'channels' && <section><h2>Telegram-каналы</h2>{channels.map(c => <p key={c.id}>{c.label}</p>)}<input value={channel} onChange={e => setChannel(e.target.value)} placeholder="@channel или ID" />{button('Подключить', async () => { await api('channels',{id:channel}); await refresh(); setChannel(''); })}</section>}
     </div>
   </main>;

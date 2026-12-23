@@ -35,3 +35,5 @@ CREATE TABLE IF NOT EXISTS dot_screenshots (
  image bytea NOT NULL, filename text NOT NULL,
  created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE dot_tasks ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+ALTER TABLE dot_tasks ADD COLUMN IF NOT EXISTS deleted_by text;

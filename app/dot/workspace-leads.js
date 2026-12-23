@@ -4,6 +4,7 @@ import {WorkspaceDialog,WorkspaceField,DialogActions,WorkspaceLoading} from './w
 import {LeadTaskDialog,leadApi} from './workspace-lead-task';
 import {leadStatuses,actionTypes} from '../../lib/lead-labels.mjs';
 import './workspace-leads.css';
+import RemoveCardDialog from './remove-card-dialog';
 const statuses=Object.entries(leadStatuses),actions=Object.entries(actionTypes);
 const day=v=>v?String(v).slice(0,10):'';
 const date=v=>v?new Date(v).toLocaleDateString('ru-RU'):'—';
@@ -62,6 +63,7 @@ function NoteDialog({onClose,onSave,today,contacts,messages}){
  </form></WorkspaceDialog>;
 }
 function LeadDetail({id,today,onBack,onRecheck}){
+ const [removing,setRemoving]=useState(false);
  const [data,setData]=useState(null),[form,setForm]=useState(null),[mail,setMail]=useState(null),[tab,setTab]=useState('overview');
  const [dialog,setDialog]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[profile,setProfile]=useState(null);
  async function load(preferred,keepForm=false,keepMail=false){
@@ -96,7 +98,12 @@ function LeadDetail({id,today,onBack,onRecheck}){
  return <section className="lead-detail">
   <button onClick={onBack}>← К лидам</button>
   <div className="lead-detail-head"><div><h2>{lead.name}</h2><External url={lead.website}>{lead.domain}</External></div>
-   <div className="lead-actions"><button onClick={()=>setDialog('recheck')}>Перепроверить</button><button onClick={()=>setDialog('note')}>Записать событие</button></div></div>
+   <div className="lead-actions"><button onClick={()=>setDialog('recheck')}>Перепроверить</button><button onClick={()=>setDialog('note')}>Записать событие</button>
+    <button className="danger-action" onClick={()=>setRemoving(true)}>Удалить лида</button></div></div>
+  {removing&&<RemoveCardDialog kind="lead" name={lead.name} onClose={()=>setRemoving(false)} onRemove={async()=>{
+   if(dirty||overviewDirty){if(!window.confirm('Удалить карточку с несохранёнными изменениями?'))throw Error('Удаление отменено');}
+   await leadApi(id+'/delete',{});onBack();
+  }}/>}
   <div className="lead-tabs" role="tablist">{[['overview','Обзор'],['mail','Письмо'],['history','История']].map(([k,l])=><button key={k} role="tab" aria-selected={tab===k} className={tab===k?'active':''} onClick={()=>chooseTab(k)}>{l}</button>)}</div>
   <Notice error={error}/>{notice&&<p className="lead-notice" role="status">{notice}</p>}
   {tab==='overview'&&<div className="lead-detail-grid">

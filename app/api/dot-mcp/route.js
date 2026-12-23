@@ -23,7 +23,7 @@ export async function POST(req) {
     const {action,id,attempt,result,question}=JSON.parse(raw);
     const db=getPool();
     if(action==='list_tasks'){
-      const rows=(await db.query("SELECT id,snapshot,inputs,created_at FROM dot_tasks WHERE status='new' OR (status='working' AND lease_until<now()) ORDER BY created_at LIMIT 100")).rows;
+      const rows=(await db.query("SELECT id,snapshot,inputs,created_at FROM dot_tasks WHERE deleted_at IS NULL AND (status='new' OR (status='working' AND lease_until<now())) ORDER BY created_at LIMIT 100")).rows;
       return reply({tasks:rows.map(row=>({id:row.id,name:row.snapshot.name,process:row.snapshot.process,created_at:row.created_at}))});
     }
     if(action==='claim_task')return reply({task:publicTask(await claimTask(db,id,actor),actor)});

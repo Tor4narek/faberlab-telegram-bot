@@ -40,3 +40,8 @@
   width: auto;
   margin: 0;
 }
+.board-card-wrap{position:relative}
+.board-card-wrap .card{padding-right:36px}
+.board-card-remove{position:absolute;right:7px;top:7px;width:26px;height:26px;padding:0;line-height:1;border:1px solid transparent;border-radius:6px;color:var(--ws-muted,#a5aaa7);background:transparent}
+.board-card-remove:hover,.board-card-remove:focus-visible,.danger-action:hover{color:#ff8585;border-color:#a44}
+.danger-action{color:#ff8585!important;border-color:#784444!important}

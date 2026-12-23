@@ -4,6 +4,7 @@ import { LeadError,getLeadProfile,saveLeadProfile,listLeads,getLead,updateLead }
 import { saveContact,saveMessage,sendLeadMessage,resolveMessage,addLeadNote,pendingMatches,resolveMatch,dismissMatch } from '../../../../../lib/lead-actions.mjs';
 import { createTask } from '../../../../../lib/dot.mjs';
 import { mailConfig } from '../../../../../lib/connections.mjs';
+import { removeLead } from '../../../../../lib/workspace-removals.mjs';
 export const runtime='nodejs';
 export const maxDuration=60;
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
@@ -38,6 +39,7 @@ async function handle(req,{params}){
   if(id==='matches'&&action&&sub==='resolve')return json(await resolveMatch(db,action,body.lead_id,who));
   if(id==='matches'&&action&&sub==='dismiss')return json(await dismissMatch(db,action));
   if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id||''))return json({error:'Лид не найден'},404);
+  if(action==='delete')return json(await removeLead(db,id,who));
   if(action==='update')return json(await updateLead(db,id,body.revision,body.document,who));
   if(action==='contact')return json(await saveContact(db,id,body,who));
   if(action==='message')return json(await saveMessage(db,id,body,who));

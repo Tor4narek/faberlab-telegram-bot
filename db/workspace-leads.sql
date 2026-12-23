@@ -46,3 +46,5 @@ CREATE TABLE IF NOT EXISTS lead_pending_matches (
 
 ALTER TABLE dot_tasks ADD COLUMN IF NOT EXISTS lead_report jsonb;
 ALTER TABLE lead_pending_matches ADD COLUMN IF NOT EXISTS dismissed_at timestamptz;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS deleted_by text;
