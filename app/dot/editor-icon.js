@@ -1,6 +1,7 @@
 import React from 'react';
 
 const paths = {
+  close: <path d="m6 6 12 12M18 6 6 18"/>,
   back: <><path d="m11 5-7 7 7 7M4 12h16"/></>,
   panel: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></>,
   more: <><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></>,

@@ -14,6 +14,7 @@ import './board.css';
 import './workspace-ui.css';
 import './workspace-login.css';
 import RemoveCardDialog from './remove-card-dialog';
+import EditorIcon from './editor-icon';
 export default function Board() {
   const themeControl=useWorkspaceTheme();
   const [role,setRole] = useState(null), [password,setPassword] = useState(''), [rows,setRows] = useState([]), [channels,setChannels] = useState([]);
@@ -129,7 +130,7 @@ export default function Board() {
       {mode === 'board' &&
         <section className="columns">{Object.entries(names).map(([status,label]) => {
           const visible=rows.filter(r=>r.status===status&&(!taskKind||(r.snapshot.process==='post'?'post':'leads')===taskKind)&&(filter==='all'||r.status===filter)&&JSON.stringify([r.inputs,r.result,r.snapshot.name]).toLowerCase().includes(search.toLowerCase()));
-          return <article key={status}><h3><i className={'status-dot '+status}/>{label} <small>{visible.length}</small></h3>{visible.map(r=><div className="board-card-wrap" key={r.id}><button className="card" onClick={()=>open(r)}>{r.snapshot.name}<small>{[r.inputs.topic||r.inputs.segment,r.inputs.additional_prompt].filter(Boolean).join(' · ')}</small></button>{(role==='editor'||role==='workspace'&&leadAccess)&&<button className="board-card-remove" aria-label={'Удалить задачу '+r.snapshot.name} title="Удалить задачу" onClick={()=>setRemoval(r)}>×</button>}</div>)}</article>;
+          return <article key={status}><h3><i className={'status-dot '+status}/>{label} <small>{visible.length}</small></h3>{visible.map(r=><div className="board-card-wrap" key={r.id}><button className="card" onClick={()=>open(r)}>{r.snapshot.name}<small>{[r.inputs.topic||r.inputs.segment,r.inputs.additional_prompt].filter(Boolean).join(' · ')}</small></button>{(role==='editor'||role==='workspace'&&leadAccess)&&<button className="board-card-remove" aria-label={'Удалить задачу '+r.snapshot.name} title="Удалить задачу" onClick={()=>setRemoval(r)}><EditorIcon name="close"/></button>}</div>)}</article>;
         })}</section>}
       {mode==='detail'&&role==='editor'&&button('Уведомление Dot',()=>setHandoff(selected.id))}
       {mode==='detail'&&(role==='editor'||role==='workspace'&&leadAccess)&&selected.source!=='drafts'&&<button className="danger-action" onClick={()=>setRemoval(selected)}>Удалить задачу</button>}

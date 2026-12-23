@@ -1,6 +1,7 @@
 'use client';
 import { useId, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import EditorIcon from './editor-icon';
 
 // Only the top dialog handles keyboard events when dialogs are nested.
 const dialogs=[];
@@ -41,7 +42,7 @@ export function WorkspaceDialog({title,onClose,children,className='',size='norma
   if(typeof document==='undefined')return null;
   return createPortal(<div className="workspace-ui ws-dialog-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&dialogs.at(-1)===panel.current)close.current?.();}}>
     <section ref={panel} tabIndex={-1} className={'ws-dialog ws-dialog-'+size+' '+className} role="dialog" aria-modal="true" aria-labelledby={titleId}>
-      <header className="ws-dialog-header"><h2 id={titleId}>{title}</h2><button type="button" className="ws-dialog-close" aria-label="Закрыть" onClick={()=>close.current?.()}>×</button></header>
+      <header className="ws-dialog-header"><h2 id={titleId}>{title}</h2><button type="button" className="ws-dialog-close" aria-label="Закрыть" onClick={()=>close.current?.()}><EditorIcon name="close"/></button></header>
       {children}
     </section>
   </div>,document.body);
