@@ -1,4 +1,5 @@
 'use client';
+import DeleteButton from './delete-button';
 import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { emptyDocument, useMainPostText } from '../../lib/post-document.mjs';
@@ -44,7 +45,7 @@ function DeletePostDialog({post,onClose,onConfirm}){
     {error&&<p role="alert" className="error">{error}</p>}
     <DialogActions>
       <button type="button" disabled={busy} onClick={onClose}>Отмена</button>
-      <button type="button" className="danger-action" disabled={busy} onClick={confirm}>{busy?'Удаляем…':'Удалить пост'}</button>
+      <DeleteButton label="Удалить пост" busy={busy} onClick={confirm}/>
     </DialogActions>
   </WorkspaceDialog>;
 }
@@ -166,8 +167,7 @@ export default function WorkspacePosts({onExit,themeControl}) {
         onError={e=>{e.currentTarget.style.display='none';}} alt=""/>}
       <span className={'status '+(r.published?'done':'review')}>{r.published?'Опубликовано':'Черновик'}</span>
       <h3>{title(r.document)}</h3><small>{r.origin==='dot'?'Dot · ':''}{new Date(r.updated_at).toLocaleDateString('ru-RU')} · Открыть ↗</small>
-    </button><button type="button" className="post-card-delete" title="Удалить пост"
-      aria-label={'Удалить пост «'+title(r.document)+'»'} onClick={()=>setRemoval(r)}><EditorIcon name="trash"/></button></article>)}</div>
+    </button><DeleteButton iconOnly className="post-card-delete" label={'Удалить пост «'+title(r.document)+'»'} onClick={()=>setRemoval(r)}/></article>)}</div>
     {!loading&&!rows.length&&<p>Постов пока нет. Создайте первый пост или поставьте задачу Dot.</p>}
     {cursor&&<button onClick={async()=>{try{const x=await request('posts?'+new URLSearchParams({search,status:filter,cursor}));setRows(old=>[...old,...x.rows]);setCursor(x.next);}catch(e){setError(e.message);}}}>Показать ещё</button>}
     </>}
@@ -199,7 +199,7 @@ function PostLibrary({active,onOpen,onNew,refresh,onClose,onDelete}) {
         <details><summary aria-label="Действия с постом">⋯</summary>
           <button onClick={async()=>{try{const {row}=await request('posts/'+r.id+'/library','POST',{pinned:!r.pinned});setRows(a=>a.map(x=>x.id===r.id?{...x,...row}:x));}catch(e){setError(e.message);}}}>
             {r.pinned?'Открепить':'Закрепить'}</button>
-          <button type="button" className="danger-action" onClick={()=>onDelete(r)}>Удалить пост</button>
+          <DeleteButton label="Удалить пост" onClick={()=>onDelete(r)}/>
           {archiveEnabled&&<button onClick={async()=>{try{await request('posts/'+r.id+'/library','POST',{archived:!r.archived});setRows(a=>a.filter(x=>x.id!==r.id));}catch(e){setError(e.message);}}}>
             {r.archived?'Восстановить':'В архив'}</button>}
         </details>
@@ -593,7 +593,7 @@ function PostEditor({id:initialId,destinations,templates,canManageTemplates,onTe
           <button type="button" disabled={publicationDisabled} onClick={()=>{setActionAnchor(null);act(check);}}>Публикация</button>
           {canManage&&<><button type="button" onClick={()=>{setActionAnchor(null);onManage();}}>Доступ</button><button type="button" onClick={()=>{setActionAnchor(null);onDeliverySettings();}}>Доставка</button></>}
           {canPartners&&<button type="button" onClick={()=>{setActionAnchor(null);onPartners();}}>Боты</button>}
-          {state.current.id&&<button type="button" className="danger-action" disabled={busy} onClick={removeCurrent}>Удалить пост</button>}
+          {state.current.id&&<DeleteButton label="Удалить пост" disabled={busy} onClick={removeCurrent}/>}
         </div>
       </EditorPopover>}
     </div>
@@ -704,7 +704,7 @@ function PostEditor({id:initialId,destinations,templates,canManageTemplates,onTe
         <button onClick={()=>field('buttons',[...doc.buttons,{text:'Кнопка',url:'https://',row:doc.buttons.length}])}>＋ Кнопка</button>
         {['silent','protect','linkPreview'].map(k=><label className="check" key={k}><input type="checkbox" checked={!!doc.options[k]} onChange={e=>field('options',{...doc.options,[k]:e.target.checked})}/>{k==='silent'?'Без звука':k==='protect'?'Защитить от пересылки':'Карточка ссылки'}</label>)}
         {state.current.id&&<div className="post-removal">
-          <button type="button" className="danger-action" disabled={busy} onClick={removeCurrent}><EditorIcon name="trash"/> Удалить пост</button>
+          <DeleteButton label="Удалить пост" disabled={busy} onClick={removeCurrent}/>
         </div>}
 
       </div></aside></div>

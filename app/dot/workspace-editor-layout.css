@@ -125,12 +125,7 @@
 
 .post-list-card {position:relative;min-width:0;}
 .dot-board .post-list-card .result-card {height:100%;padding-right:max(52px,3vw);}
-.dot-board .post-card-delete {
-  position:absolute;top:var(--ws-space-3);right:var(--ws-space-3);
-  display:grid;place-items:center;width:34px;min-height:34px;margin:0;padding:0;
-  background:var(--ws-raised);color:var(--ws-muted);border-radius:var(--ws-control);
-}
-.dot-board .post-card-delete:hover {color:var(--ws-text);}
+.dot-board .post-card-delete {position:absolute;top:var(--ws-space-3);right:var(--ws-space-3);}
 .post-removal {border-top:1px solid var(--ws-line);margin-top:var(--ws-space-4);padding-top:var(--ws-space-3);}
 .dot-board .danger-action,.workspace-ui .ws-dialog .danger-action {
   color:var(--ws-danger,#ff8eaf);border-color:color-mix(in srgb,var(--ws-danger,#ff8eaf) 50%,transparent);

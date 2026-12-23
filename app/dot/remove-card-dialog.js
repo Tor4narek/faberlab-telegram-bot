@@ -1,4 +1,5 @@
 'use client';
+import DeleteButton from './delete-button';
 import {useState} from 'react';
 import {WorkspaceDialog,DialogActions} from './workspace-ui';
 
@@ -12,6 +13,6 @@ export default function RemoveCardDialog({kind,name,onClose,onRemove}) {
   <p>«{name}» будет скрыт из списка. Связанные публикации и история переписки сохранятся.</p>
   {error&&<p role="alert" className="error">{error}</p>}
   <DialogActions><button disabled={busy} onClick={onClose}>Отмена</button>
-   <button className="danger-action" disabled={busy} onClick={confirm}>{busy?'Удаляем…':'Удалить'}</button></DialogActions>
+   <DeleteButton busy={busy} onClick={confirm}/></DialogActions>
  </WorkspaceDialog>;
 }

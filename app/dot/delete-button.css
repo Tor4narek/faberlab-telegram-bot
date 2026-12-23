@@ -1,0 +1,13 @@
+:is(.dot-board,.workspace-ui) button.ws-delete-button{
+ display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;
+ min-height:36px;margin:0;padding:8px 12px;border:1px solid var(--ws-line);
+ border-radius:var(--ws-control,8px);background:var(--ws-surface);color:var(--ws-muted);
+ font:inherit;line-height:20px;cursor:pointer;transition:background-color .15s,border-color .15s,color .15s;
+}
+:is(.dot-board,.workspace-ui) button.ws-delete-button.ws-delete-button-icon{
+ flex:none;width:32px;height:32px;min-width:32px;min-height:32px;max-width:32px;max-height:32px;padding:0;
+}
+:is(.dot-board,.workspace-ui) .ws-delete-button svg{display:block;flex:none;width:16px;height:16px}
+:is(.dot-board,.workspace-ui) button.ws-delete-button:hover:not(:disabled){background:#e5484d14;border-color:#e5484d80;color:#e5484d;transform:none}
+:is(.dot-board,.workspace-ui) button.ws-delete-button:focus-visible{outline:2px solid var(--ws-accent);outline-offset:3px}
+:is(.dot-board,.workspace-ui) button.ws-delete-button:disabled{opacity:.45;cursor:default}
