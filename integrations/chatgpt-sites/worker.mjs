@@ -28,7 +28,7 @@ export default {
         return response({content:[{type:'text',text:'Invalid arguments'}],isError:true});
       if(!env.DOT_MCP_API_TOKEN)return response({content:[{type:'text',text:'Backend connection is not configured'}],isError:true});
       try{
-        const res=await fetch('https://faberlab-telegram-bot.vercel.app/api/dot-mcp',{
+        const res=await fetch('https://workplace.faberlab.tech/api/dot-mcp',{
           method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+env.DOT_MCP_API_TOKEN},
           body:JSON.stringify({...args,action:tool.name}),signal:AbortSignal.timeout(55000)});
         const data=await res.json();
