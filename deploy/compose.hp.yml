@@ -1,0 +1,57 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: workspace
+      POSTGRES_USER: workspace
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U workspace"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  web:
+    image: faberlab-workspace:001be9d
+    command: ["node","node_modules/next/dist/bin/next","start","-H","0.0.0.0","-p","3000"]
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://workspace:${DB_PASSWORD}@db:5432/workspace
+      WORKFLOW_TARGET_WORLD: "@workflow/world-postgres"
+      WORKSPACE_MEDIA_DIR: /data/media
+      PUBLIC_BASE_URL: https://workplace.faberlab.tech
+      WORKFLOW_LOCAL_BASE_URL: http://localhost:3000
+    volumes:
+      - media:/data/media
+    networks:
+      internal: {}
+      edge:
+        aliases:
+          - faberlab-workspace
+    depends_on:
+      db:
+        condition: service_healthy
+  init:
+    image: faberlab-workspace:001be9d
+    profiles: ["init"]
+    environment:
+      DATABASE_URL: postgres://workspace:${DB_PASSWORD}@db:5432/workspace
+      WORKFLOW_POSTGRES_URL: postgres://workspace:${DB_PASSWORD}@db:5432/workspace
+    command: ["sh","-ec","node scripts/init-db.mjs && node scripts/init-dot.mjs && node scripts/init-workspace.mjs && ./node_modules/.bin/bootstrap"]
+    networks:
+      - internal
+networks:
+  internal:
+    internal: true
+  edge:
+    external: true
+    name: edge
+volumes:
+  db:
+  media:
+
