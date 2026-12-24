@@ -1,0 +1,29 @@
+services:
+  web:
+    image: ${WORKSPACE_IMAGE:?Set WORKSPACE_IMAGE}
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      PUBLIC_BASE_URL: https://workplace.faberlab.tech
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      WORKSPACE_MEDIA_DIR: /data/media
+      WORKFLOW_TARGET_WORLD: "@workflow/world-postgres"
+    volumes:
+      - media:/data/media
+    networks:
+      edge:
+        aliases:
+          - faberlab-workspace
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+networks:
+  edge:
+    external: true
+    name: edge
+volumes:
+  media:

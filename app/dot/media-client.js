@@ -15,6 +15,23 @@ export async function uploadMedia(file,{signal,onProgress=()=>{},originalId}={})
   if(file.size>2_000_000_000)throw Error('Максимальный размер файла 2 ГБ');
   capabilities||=json('media/capabilities').catch(()=>({directUpload:false}));
   const config=await capabilities;
+  if(config.localUpload){
+    const id=crypto.randomUUID(),safeName=('file.'+(ext||'bin')).replace(/[^a-zA-Z0-9_.-]/g,'');
+    const query=new URLSearchParams({path:'workspace/'+id+'/'+safeName,name:file.name,...(originalId?{originalId}:{})});
+    return new Promise((resolve,reject)=>{
+      const xhr=new XMLHttpRequest();
+      xhr.open('PUT','/api/workspace/local-media?'+query);
+      xhr.setRequestHeader('Content-Type',mime);
+      xhr.upload.onprogress=e=>{if(e.lengthComputable)onProgress(Math.round(e.loaded/e.total*100));};
+      xhr.onload=()=>{try{const data=JSON.parse(xhr.responseText);xhr.status>=200&&xhr.status<300?resolve(data):reject(Error(data.error||'Ошибка загрузки'));}catch(e){reject(e);}};
+      xhr.onerror=()=>reject(Error('Ошибка загрузки'));
+      xhr.onabort=()=>reject(Error('Загрузка отменена'));
+      if(signal?.aborted){reject(Error('Загрузка отменена'));return;}
+      const abort=()=>xhr.abort();signal?.addEventListener('abort',abort,{once:true});
+      xhr.onloadend=()=>signal?.removeEventListener('abort',abort);
+      xhr.send(file);
+    });
+  }
   if(config.directUpload){
     const {upload}=await import('@vercel/blob/client');
     const id=crypto.randomUUID(),safeName=('file.'+(ext||'bin')).replace(/[^a-zA-Z0-9_.-]/g,'');

@@ -1,0 +1,4 @@
+workplace.faberlab.tech {
+    encode zstd gzip
+    reverse_proxy faberlab-workspace:3000
+}

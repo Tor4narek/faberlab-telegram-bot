@@ -91,7 +91,7 @@ async function handle(req,context) {
       if(req.method==='POST')return json(await savePublicationSettings(db,await req.json(),workspaceId));
     }
     if(resource==='media'&&id==='capabilities'&&req.method==='GET')
-      return json({directUpload:blobEnabled(),maxBytes:blobEnabled()?MAX_ASSET_BYTES:3000000});
+      return json({localUpload:!!process.env.WORKSPACE_MEDIA_DIR,directUpload:blobEnabled()&&!process.env.WORKSPACE_MEDIA_DIR,maxBytes:blobEnabled()?MAX_ASSET_BYTES:3000000});
     if(resource==='media'&&id==='complete'&&req.method==='POST'){
       const body=await req.json(),metadata=await uploadReservation(db,body.pathname,actor),row=await registerAsset(db,body.pathname,metadata);
       if(row.status!=='ready')await start(assetWorkflow,[row.id]);
