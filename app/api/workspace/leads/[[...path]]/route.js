@@ -1,3 +1,4 @@
+import { isSameOrigin } from '../../../../../lib/request-origin.mjs';
 import { getPool } from '../../../../../lib/db.mjs';
 import { workspaceActor, actorKey } from '../../../../../lib/workspace-identity.mjs';
 import { LeadError,getLeadProfile,saveLeadProfile,listLeads,getLead,updateLead } from '../../../../../lib/leads.mjs';
@@ -13,7 +14,7 @@ async function handle(req,{params}){
   const {path=[]}=await params;
   if(req.method!=='GET'){
    const origin=req.headers.get('origin');
-   if(!origin||new URL(origin).host!==new URL(req.url).host)return json({error:'Forbidden'},403);
+   if(!isSameOrigin(req))return json({error:'Forbidden'},403);
   }
   const db=getPool(),actor=await workspaceActor(db,req);
   if(!actor.owner)return json({error:'Нужен доступ владельца Workspace'},403);

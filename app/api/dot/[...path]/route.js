@@ -1,3 +1,4 @@
+import { isSameOrigin, isSecureRequest } from '../../../../lib/request-origin.mjs';
 import { getPool } from '../../../../lib/db.mjs';
 import { LeadError } from '../../../../lib/leads.mjs';
 import { dotHandoffStatus } from '../../../../lib/dot-handoff.mjs';
@@ -26,12 +27,12 @@ async function handle(req, context) {
     const { path } = await context.params;
     const [resource, id, action] = path;
     const role = readSession(req.headers.get('cookie')?.split('; ').find(x => x.startsWith('dot_session='))?.slice(12));
-    if (req.method === 'POST' && req.headers.get('origin') && new URL(req.headers.get('origin')).host !== new URL(req.url).host) return response({ error: 'Forbidden' }, 403);
+    if (req.method === 'POST' && req.headers.get('origin') && !isSameOrigin(req)) return response({ error: 'Forbidden' }, 403);
     const multipart=req.headers.get('content-type')?.startsWith('multipart/form-data');
     const body = req.method === 'POST' && !multipart ? await req.json() : {};
     if (resource === 'login' && req.method === 'POST') {
       const token = sessionFor(body.password);
-      return Response.json({ role: readSession(token) }, { headers: { 'Set-Cookie': 'dot_session=' + token + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + (readSession(token) === 'dot' ? 2592000 : 28800) + (new URL(req.url).protocol === 'https:' ? '; Secure' : ''), 'Cache-Control': 'no-store' } });
+      return Response.json({ role: readSession(token) }, { headers: { 'Set-Cookie': 'dot_session=' + token + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + (readSession(token) === 'dot' ? 2592000 : 28800) + (isSecureRequest(req) ? '; Secure' : ''), 'Cache-Control': 'no-store' } });
     }
     if (resource === 'logout') return Response.json({ ok: true }, { headers: { 'Set-Cookie': 'dot_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' } });
     if (!role) return response({ error: 'Войдите в систему' }, 401);
@@ -47,7 +48,7 @@ async function handle(req, context) {
     }
     if(resource==='tasks'&&id&&action==='delete'&&req.method==='POST'){
       const origin=req.headers.get('origin');
-      if(!origin||new URL(origin).host!==new URL(req.url).host)return response({error:'Forbidden'},403);
+      if(!isSameOrigin(req))return response({error:'Forbidden'},403);
       const db=getPool(),actor=await workspaceActor(db,req);
       if(!actor.owner)return response({error:'Требуются права владельца'},403);
       return response(await removeTask(db,id,actorKey(actor)));

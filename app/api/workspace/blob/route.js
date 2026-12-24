@@ -1,3 +1,4 @@
+import { isSameOrigin } from '../../../../lib/request-origin.mjs';
 import { handleUpload } from '@vercel/blob/client';
 import { start } from 'workflow/api';
 import { getPool } from '../../../../lib/db.mjs';
@@ -11,7 +12,7 @@ export async function POST(req) {
     const body=await req.json();
     let actor;
     if(body.type==='blob.generate-client-token'){
-      if(new URL(req.headers.get('origin')||'https://invalid.invalid').host!==new URL(req.url).host)
+      if(!isSameOrigin(req))
         return Response.json({error:'Forbidden'},{status:403});
       actor=await workspaceActor(getPool(),req);
     }

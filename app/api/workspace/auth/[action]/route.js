@@ -1,7 +1,8 @@
+import { isSameOrigin, isSecureRequest } from '../../../../../lib/request-origin.mjs';
 import { getPool } from '../../../../../lib/db.mjs';
 import { beginOAuth, finishOAuth, oauthConfig, validateMiniApp, allowTelegramUser, sessionCookie } from '../../../../../lib/workspace-identity.mjs';
 export const runtime='nodejs';
-const cookie=(value,req)=>'workspace_oauth='+value+'; HttpOnly; Path=/api/workspace/auth; Max-Age=600; SameSite=Lax'+(new URL(req.url).protocol==='https:'?'; Secure':'');
+const cookie=(value,req)=>'workspace_oauth='+value+'; HttpOnly; Path=/api/workspace/auth; Max-Age=600; SameSite=Lax'+(isSecureRequest(req)?'; Secure':'');
 export async function GET(req,{params}){
   try{
     const {action}=await params;
@@ -20,7 +21,7 @@ export async function GET(req,{params}){
 }
 export async function POST(req,{params}){
   try{
-    if(new URL(req.headers.get('origin')||'https://invalid.invalid').host!==new URL(req.url).host)
+    if(!isSameOrigin(req))
       return Response.json({error:'Forbidden'},{status:403});
     if((await params).action!=='miniapp')return Response.json({error:'Не найдено'},{status:404});
     const {initData}=await req.json(),user=validateMiniApp(initData);

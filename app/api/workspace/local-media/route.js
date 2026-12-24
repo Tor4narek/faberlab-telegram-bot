@@ -1,3 +1,4 @@
+import { isSameOrigin } from '../../../../lib/request-origin.mjs';
 import {getPool} from '../../../../lib/db.mjs';
 import {workspaceActor,assertMedia} from '../../../../lib/workspace-identity.mjs';
 import {localMediaEnabled,writeLocalMedia} from '../../../../lib/local-media.mjs';
@@ -9,7 +10,7 @@ export async function PUT(req){
  try{
   if(!localMediaEnabled())return Response.json({error:'Хранилище недоступно'},{status:404});
   const origin=req.headers.get('origin');
-  if(!origin||new URL(origin).host!==new URL(req.url).host)return Response.json({error:'Forbidden'},{status:403});
+  if(!isSameOrigin(req))return Response.json({error:'Forbidden'},{status:403});
   const db=getPool(),actor=await workspaceActor(db,req),q=new URL(req.url).searchParams;
   const path=q.get('path'),mime=req.headers.get('content-type'),size=Number(req.headers.get('content-length'));
   const {validPath}=await import('../../../../lib/workspace-assets.mjs');

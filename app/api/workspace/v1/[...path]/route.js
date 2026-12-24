@@ -1,3 +1,4 @@
+import { isSameOrigin } from '../../../../../lib/request-origin.mjs';
 import { getPool } from '../../../../../lib/db.mjs';
 import { workspaceActor, assertTarget, assertDocument, assertPost, assertMedia, assertDocumentMedia, actorKey } from '../../../../../lib/workspace-identity.mjs';
 import { accessSettings } from '../../../../../lib/workspace-access.mjs';
@@ -31,7 +32,7 @@ async function handle(req,context) {
     const db=getPool(),actor=await workspaceActor(db,req);
     if(req.method!=='GET'){
       let sameOrigin=false;
-      try{sameOrigin=new URL(req.headers.get('origin')).host===new URL(req.url).host;}catch{}
+      try{sameOrigin=isSameOrigin(req);}catch{}
       if(!sameOrigin)return json({error:'Forbidden',code:'origin',requestId},403);
     }
     const {path} = await context.params, [resource,id,action,deliveryId] = path;
