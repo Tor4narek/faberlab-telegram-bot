@@ -35,6 +35,7 @@ async function handle(req, context) {
       return Response.json({ role: readSession(token) }, { headers: { 'Set-Cookie': 'dot_session=' + token + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + (readSession(token) === 'dot' ? 2592000 : 28800) + (isSecureRequest(req) ? '; Secure' : ''), 'Cache-Control': 'no-store' } });
     }
     if (resource === 'logout') return Response.json({ ok: true }, { headers: { 'Set-Cookie': 'dot_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' } });
+    if (resource === 'me' && req.method === 'GET') return response({ role: role || null });
     if (!role) return response({ error: 'Войдите в систему' }, 401);
     if (resource==='handoff') {
       const db=getPool();
@@ -74,7 +75,13 @@ async function handle(req, context) {
       }
       if (id === 'threads') return response(await saveThreads(db,body.token));
       if (action === 'test' || id === 'test') {
-        const { transport } = await mailTransport(db); await transport.verify();
+        const { transport } = await mailTransport(db);
+        try { await transport.verify(); }
+        catch (error) {
+          if (error.code === 'EAUTH') throw new DotError('SMTP отклонил логин или пароль. Проверьте данные почтового ящика и пароль приложения.');
+          if (['ETIMEDOUT','ECONNECTION','ESOCKET','ENOTFOUND'].includes(error.code)) throw new DotError('Не удалось подключиться к SMTP. Проверьте сервер, порт и TLS.');
+          throw new DotError('SMTP не подтвердил подключение. Проверьте настройки почты.');
+        }
         return response({ ok:true });
       }
       await saveMail(db,body); return response({ok:true});

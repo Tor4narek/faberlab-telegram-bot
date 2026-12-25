@@ -32,6 +32,7 @@ export default function Board() {
   }
   async function refresh() {
     const me = await api('me'); setRole(me.role);
+    if(!me.role){setRole('guest');return;}
     if(me.role==='workspace'){
       const owner=await leadApi('profile').then(()=>true).catch(()=>false);setLeadAccess(owner);
       if(owner)setRows((await api('tasks')).rows);

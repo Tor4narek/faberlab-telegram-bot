@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 import sharp from 'sharp';
-import {initializeDot,createTask,claimTask,workAction,submitTask,prepareCover} from '../lib/dot.mjs';
+import {initializeDot,createTask,claimTask,workAction,submitTask,prepareCover,reviewAction} from '../lib/dot.mjs';
+import {dotCoverSource} from '../lib/workspace-cover.mjs';
 import {uploadScreenshot,MAX_SCREENSHOT_BYTES} from '../lib/task-screenshot.mjs';
 import {renderCover} from '../lib/cover.mjs';
 test('Dot attaches a browser screenshot only during a live claim and the server composes its cover',async()=>{
@@ -37,8 +38,12 @@ test('Dot attaches a browser screenshot only during a live claim and the server 
   await uploadScreenshot(db,id,'dot',next.attempt,source,'new.jpg');
   const result={tool_name:'Example',title:'Пример',paragraphs:['Один','Два'],source_url:'https://example.com',action_url:'https://example.com',action_label:'Демо',tool_url:'https://example.com',cover_title:'Пример',checked_at:'2026-12-16'};
   const review=await submitTask(db,id,'dot',next.attempt,result);
+  const post={origin:'dot',source_id:id,document:{cover:{mode:'faber'}}};
+  assert.ok(await dotCoverSource(db,post));
   await assert.rejects(uploadScreenshot(db,id,'dot',next.attempt,source));
   await prepareCover(db,id,review.revision);
   assert.equal((await db.query('SELECT revision FROM dot_assets WHERE task_id=$1',[id])).rows[0].revision,review.revision);
+  await reviewAction(db,id,review.revision,'close');
+  assert.ok(await dotCoverSource(db,post),'completed tasks retain their cover source');
  }finally{await engine.close();}
 });
