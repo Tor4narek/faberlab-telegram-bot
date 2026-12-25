@@ -2,7 +2,7 @@ import { isSameOrigin, isSecureRequest } from '../../../../lib/request-origin.mj
 import { getPool } from '../../../../lib/db.mjs';
 import { LeadError } from '../../../../lib/leads.mjs';
 import { dotHandoffStatus } from '../../../../lib/dot-handoff.mjs';
-import { workspaceActor } from '../../../../lib/workspace-identity.mjs';
+import { workspaceActor, boardRole } from '../../../../lib/workspace-identity.mjs';
 import { DotError, sessionFor, readSession, createTask, taskById, claimTask, workAction, saveReview, reviewAction, prepareCover, deliver, formatted, resolveDelivery, resultExample } from '../../../../lib/dot.mjs';
 import { tg } from '../../../../lib/telegram.mjs';
 import { mailConfig, saveMail, mailTransport, saveThreads } from '../../../../lib/connections.mjs';
@@ -26,7 +26,14 @@ async function handle(req, context) {
   try {
     const { path } = await context.params;
     const [resource, id, action] = path;
-    const role = readSession(req.headers.get('cookie')?.split('; ').find(x => x.startsWith('dot_session='))?.slice(12));
+    const sessionRole = readSession(req.headers.get('cookie')?.split('; ').find(x => x.startsWith('dot_session='))?.slice(12));
+    let role=sessionRole;
+    // Keep the Telegram session identity for authorization and audit, while exposing
+    // the same Workspace controls to an active owner as to the password editor.
+    if(sessionRole==='workspace'){
+      try{role=await boardRole(getPool(),req,sessionRole);}
+      catch(error){if(resource==='me')return response({role:null});throw error;}
+    }
     if (req.method === 'POST' && req.headers.get('origin') && !isSameOrigin(req)) return response({ error: 'Forbidden' }, 403);
     const multipart=req.headers.get('content-type')?.startsWith('multipart/form-data');
     const body = req.method === 'POST' && !multipart ? await req.json() : {};
@@ -35,7 +42,7 @@ async function handle(req, context) {
       return Response.json({ role: readSession(token) }, { headers: { 'Set-Cookie': 'dot_session=' + token + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + (readSession(token) === 'dot' ? 2592000 : 28800) + (isSecureRequest(req) ? '; Secure' : ''), 'Cache-Control': 'no-store' } });
     }
     if (resource === 'logout') return Response.json({ ok: true }, { headers: { 'Set-Cookie': 'dot_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' } });
-    if (resource === 'me' && req.method === 'GET') return response({ role: role || null });
+    if (resource === 'me' && req.method === 'GET') return response({ role: role || null, auth:sessionRole==='workspace'?'telegram':sessionRole?'password':null });
     if (!role) return response({ error: 'Войдите в систему' }, 401);
     if (resource==='handoff') {
       const db=getPool();

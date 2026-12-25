@@ -1,4 +1,5 @@
 'use client';
+import {workspaceRequest as request} from './workspace-request';
 import DeleteButton from './delete-button';
 import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
@@ -20,14 +21,6 @@ import './workspace-posts.css';
 import './workspace-editor-layout.css';
 const RichEditor=dynamic(()=>import('./block-editor'),{ssr:false,loading:()=> <WorkspaceLoading>Загружаем редактор…</WorkspaceLoading>});
 const MarkdownEditor=dynamic(()=>import('./post-markdown-source'),{ssr:false,loading:()=> <WorkspaceLoading>Загружаем Markdown…</WorkspaceLoading>});
-const apiRoot='/api/workspace/v1/';
-async function request(path,method='GET',body,headers={}) {
-  const r=await fetch(apiRoot+path,{method,headers:{...(body&&!(body instanceof FormData)?{'Content-Type':'application/json'}:{}),...headers},
-    body:body?(body instanceof FormData?body:JSON.stringify(body)):undefined,cache:'no-store'});
-  const data=await r.json();
-  if (!r.ok) {const e=Error(data.error||'Ошибка запроса');e.status=r.status;throw e;}
-  return data;
-}
 const upload=(file,options)=>uploadMedia(file,options);
 const title=doc=>doc.title||((doc.blockDocument?.blocks||[]).map(b=>plainInline(b.text||b.summary)).find(x=>x.trim())||
   (doc.markdown||'').split('\n').find(x=>x.trim()&&!x.startsWith('<!--'))?.replace(/^[#*\s]+/,'')||'Без названия').slice(0,100);
