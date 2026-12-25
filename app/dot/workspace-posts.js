@@ -1,5 +1,5 @@
 'use client';
-import {workspaceRequest as request} from './workspace-request';
+import {workspaceRequest as request, workspaceApiRoot as apiRoot} from './workspace-request';
 import DeleteButton from './delete-button';
 import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
