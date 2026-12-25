@@ -48,6 +48,20 @@ services:
     command: ["sh","-ec","node scripts/init-db.mjs && node scripts/init-dot.mjs && node scripts/init-workspace.mjs && ./node_modules/.bin/bootstrap"]
     networks:
       - internal
+  telegram-poller:
+    image: faberlab-workspace:001be9d
+    command: ["node","scripts/telegram-poller.mjs"]
+    restart: unless-stopped
+    env_file: .env
+    extra_hosts:
+      - "api.telegram.org:149.154.167.220"
+    environment:
+      TELEGRAM_POLLING_INTERNAL_URL: http://web:3000/api/telegram/webhook
+    networks:
+      - internal
+      - edge
+    depends_on:
+      - web
 networks:
   internal:
     internal: true
