@@ -20,6 +20,7 @@ services:
     # HP cannot reach the currently resolved Telegram address; TLS still verifies api.telegram.org.
     extra_hosts:
       - "api.telegram.org:149.154.167.220"
+      - "oauth.telegram.org:149.154.167.220"
     command: ["node","node_modules/next/dist/bin/next","start","-H","0.0.0.0","-p","3000"]
     restart: unless-stopped
     env_file: .env
