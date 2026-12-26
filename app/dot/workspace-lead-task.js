@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {WorkspaceDialog,WorkspaceField,DialogActions,WorkspaceLoading} from './workspace-ui';
 export async function leadApi(path='',body){
- const res=await fetch('/api/workspace/leads'+(path?'/'+path:''),{method:body===undefined?'GET':'POST',cache:'no-store',
+ const res=await fetch('/api/workspace/leads'+(path.startsWith('?')?path:path?'/'+path:''),{method:body===undefined?'GET':'POST',cache:'no-store',
   headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
  const data=await res.json();if(!res.ok)throw Error(data.error||'Ошибка запроса');return data;
 }

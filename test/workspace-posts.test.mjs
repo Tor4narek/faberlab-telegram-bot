@@ -67,6 +67,9 @@ test('Workspace imports Dot once, keeps edits, validates revisions and publishes
     await db.query('INSERT INTO dot_channels(id,label) VALUES ($1,$2)',['-1002','Другой']);
     const manual=await createPost(db,{...emptyDocument(),markdown:'**Ручной**',target:'telegram:-1001'},'stable-key');
     assert.equal((await createPost(db,{...emptyDocument(),markdown:'**Ручной**',target:'telegram:-1001'},'stable-key')).id,manual.id);
+    const summary=await listPosts(db,{summary:true,search:'Ручной'});
+    assert.equal(summary.rows[0].document.markdown,'**Ручной**');
+    assert.equal(summary.rows[0].id,manual.id);
     await assert.rejects(createPost(db,emptyDocument(),'stable-key'));
     const view=await previewPost(db,manual.id,1,'telegram:-1001');
     assert.equal(view.plan.entities[0].type,'bold');

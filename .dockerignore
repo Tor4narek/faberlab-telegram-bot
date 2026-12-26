@@ -2,6 +2,12 @@
 .next
 .vercel
 .env*
+**/.env*
 node_modules
 .workflow-data
 *.log
+inbox
+test
+.github
+*.md
+*.dump

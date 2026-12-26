@@ -104,7 +104,17 @@ async function handle(req, context) {
     }
     if (resource === 'tasks') {
       if (!id && req.method === 'GET') {
-        const rows = (await db.query("SELECT t.*,CASE WHEN status='working' AND lease_until<now() THEN 'new' WHEN status='sending' AND updated_at<now()-interval '5 minutes' THEN 'unknown' ELSE status END AS status FROM dot_tasks t WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 200")).rows;
+        const params=new URL(req.url).searchParams;
+        const summary=params.get('summary')==='1';
+        const columns=summary ? `t.id,jsonb_build_object('name',snapshot->'name','process',snapshot->'process') AS snapshot,
+          jsonb_build_object('topic',inputs->'topic','segment',inputs->'segment','additional_prompt',inputs->'additional_prompt') AS inputs` : 't.*';
+        const rows=(await db.query(`SELECT ${columns},CASE
+          WHEN status='working' AND lease_until<now() THEN 'new'
+          WHEN status='sending' AND updated_at<now()-interval '5 minutes' THEN 'unknown'
+          ELSE status END AS status FROM dot_tasks t WHERE deleted_at IS NULL
+          AND ($1::text='' OR strpos(lower(concat_ws(' ',snapshot->>'name',inputs::text,
+            CASE WHEN $2 AND snapshot->>'process' IN ('leads','email') THEN NULL ELSE result::text END)),lower($1))>0)
+          ORDER BY created_at DESC,id DESC LIMIT 200`,[summary?params.get('q')||'':'',role==='dot'])).rows;
         return response({ rows:rows.map(row=>forDot(row,role)) });
       }
       if (!id && req.method === 'POST' && role === 'editor') {

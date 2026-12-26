@@ -37,6 +37,9 @@ test('Лиды сохраняют исследования, правки и от
   assert.equal(second.row.lead_report.updated,1);
   d=await getLead(db,id);assert.equal(d.lead.name,'Моё название');assert.equal(d.lead.status,'working');assert.equal(d.research.length,2);
   assert.equal((await listLeads(db)).rows.length,1);
+  const hidden=await listLeads(db,new URLSearchParams({q:'no-match-here'}));
+  assert.equal(hidden.counts.all,1);
+  assert.deepEqual(hidden.rows,[]);
   const contact=d.contacts[0],message=d.messages[0];
   let calls=0;
   const getTransport=async()=>({from:'team@faberlab.tech',transport:{sendMail:async m=>{calls++;assert.equal(m.to,contact.email);return {accepted:[m.to],messageId:'test-id'};},close(){}}});

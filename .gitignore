@@ -10,3 +10,5 @@ public/workspace/ort/
 public/workspace/ffmpeg/
 
 /public/workspace/cover-templates/
+inbox/
+*.dump

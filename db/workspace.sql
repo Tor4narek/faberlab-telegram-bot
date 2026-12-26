@@ -123,3 +123,10 @@ CREATE TABLE IF NOT EXISTS workspace_emoji_sets (
 CREATE TABLE IF NOT EXISTS workspace_emoji_conversions (
  id uuid PRIMARY KEY, set_name text NOT NULL, status text NOT NULL, result jsonb, created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Conservative candidate index. The access layer verifies actual asset fields.
+CREATE OR REPLACE FUNCTION workspace_document_refs(doc jsonb) RETURNS text[]
+LANGUAGE sql IMMUTABLE STRICT AS $$
+ SELECT ARRAY(SELECT lower(m[1]) FROM regexp_matches(doc::text,'([0-9a-fA-F-]{36})','g') AS m)
+$$;
+CREATE INDEX IF NOT EXISTS workspace_document_refs_idx ON workspace_posts USING gin(workspace_document_refs(document));

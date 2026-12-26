@@ -17,7 +17,7 @@ test('MCP exposes only task tools and rejects unexpected arguments',async()=>{
 test('MCP forwards only the selected task action to the configured backend',async()=>{
  const old=globalThis.fetch;
  globalThis.fetch=async (url,options)=>{
-  assert.equal(url,'https://faberlab-telegram-bot.vercel.app/api/dot-mcp');
+  assert.equal(url,'https://workplace.faberlab.tech/api/dot-mcp');
   assert.equal(options.headers.Authorization,'Bearer fake-token');
   assert.deepEqual(JSON.parse(options.body),{id:'one',attempt:'two',action:'renew_task'});
   return Response.json({status:'working'});

@@ -22,7 +22,7 @@ async function handle(req,{params}){
   const member=actor.id?(await db.query('SELECT display_name FROM workspace_members WHERE telegram_id=$1',[actor.id])).rows[0]:null;
   const ownerLabel=member?.display_name||'Редактор';
   if(req.method==='GET'){
-   if(!id)return json({...await listLeads(db),currentOwner:ownerLabel});
+   if(!id)return json({...await listLeads(db,new URL(req.url).searchParams),currentOwner:ownerLabel});
    if(id==='profile'){
     let config=null,mailError=false;try{config=await mailConfig(db);}catch{mailError=true;}
     return json({...await getLeadProfile(db),mail:{configured:!mailError&&(!!config||!!(process.env.SMTP_URL&&process.env.SMTP_FROM)),from:config?.from||process.env.SMTP_FROM||'',error:mailError}});

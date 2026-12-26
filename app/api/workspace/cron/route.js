@@ -1,3 +1,4 @@
+import { processAsset } from '../../../../lib/workspace-assets.mjs';
 import { getPool } from '../../../../lib/db.mjs';
 import { equal, recoverDotTasks } from '../../../../lib/dot.mjs';
 import { workspaceReady, syncAllSources } from '../../../../lib/workspace-posts.mjs';
@@ -12,9 +13,18 @@ export async function GET(req) {
     return Response.json({error:'Unauthorized'},{status:401});
   const db=getPool();
   if(!await workspaceReady(db)) return Response.json({error:'Migration required'},{status:503});
+  if(new URL(req.url).searchParams.get('mode')==='queue'){
+    return Response.json({started:await dispatchWorkspaceEvents(db)});
+  }
   await recoverDotTasks(db);
+  const stale=await db.query(`SELECT id FROM workspace_assets WHERE status='processing'
+    AND created_at<now()-interval '15 minutes' ORDER BY created_at LIMIT 3`);
+  for(const {id} of stale.rows){
+    try{await processAsset(db,id);}
+    catch{console.warn('Asset recovery failed',id);}
+  }
   await syncAllSources(db);
   await recoverSchedules(db);
-  await ensureWorkspaceWebhook().catch(e=>console.error('Проверка webhook',e.message));
+  if(process.env.TELEGRAM_TRANSPORT!=='polling') await ensureWorkspaceWebhook().catch(e=>console.error('Проверка webhook',e.message));
   return Response.json({started:await dispatchWorkspaceEvents(db)});
 }

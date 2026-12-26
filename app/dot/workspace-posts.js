@@ -4,7 +4,7 @@ import DeleteButton from './delete-button';
 import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { emptyDocument, useMainPostText } from '../../lib/post-document.mjs';
-import { importMarkdown, exportMarkdown, plainInline } from '../../lib/post-blocks.mjs';
+import { importMarkdown, exportMarkdown } from '../../lib/post-blocks.mjs';
 import { materializePostSignature } from '../../lib/post-inline-signature.mjs';
 import { uploadMedia } from './media-client';
 import { canonicalTimeZone, zonedDateTime, localDateTime } from '../../lib/time-zone.mjs';
@@ -21,8 +21,7 @@ import './workspace-editor-layout.css';
 const RichEditor=dynamic(()=>import('./block-editor'),{ssr:false,loading:()=> <WorkspaceLoading>Загружаем редактор…</WorkspaceLoading>});
 const MarkdownEditor=dynamic(()=>import('./post-markdown-source'),{ssr:false,loading:()=> <WorkspaceLoading>Загружаем Markdown…</WorkspaceLoading>});
 const upload=(file,options)=>uploadMedia(file,options);
-const title=doc=>doc.title||((doc.blockDocument?.blocks||[]).map(b=>plainInline(b.text||b.summary)).find(x=>x.trim())||
-  (doc.markdown||'').split('\n').find(x=>x.trim()&&!x.startsWith('<!--'))?.replace(/^[#*\s]+/,'')||'Без названия').slice(0,100);
+import PostLibrary,{title} from './post-library';
 function DeletePostDialog({post,onClose,onConfirm}){
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   async function confirm(){
@@ -68,7 +67,7 @@ export default function WorkspacePosts({onExit,themeControl}) {
   const [canManageTemplates,setCanManageTemplates]=useState(false),[templateBusy,setTemplateBusy]=useState(false);
   async function refreshTemplates(){
     const data=await request('post-templates');
-    setTemplates(data.rows||[]);setCanManageTemplates(!!data.canManage);
+    setTemplates(data.rows||[]);setCanManageTemplates(!!data.canManage);setCanManage(!!data.canManage);
   }
   async function createFromTemplate(template){
     setTemplateBusy(true);setError('');
@@ -89,7 +88,7 @@ export default function WorkspacePosts({onExit,themeControl}) {
     sync();setLoaded(true);window.addEventListener('popstate',sync);
     refreshDestinations().catch(e=>setError(e.message));
     refreshTemplates().catch(e=>setError(e.message));
-    request('access').then(()=>setCanManage(true)).catch(()=>{});
+
     request('partners').then(()=>setCanPartners(true)).catch(()=>{});
     return ()=>window.removeEventListener('popstate',sync);
   },[]);
@@ -98,7 +97,7 @@ export default function WorkspacePosts({onExit,themeControl}) {
     let cancelled=false;
     const timer=setTimeout(()=>{
       setLoading(true);
-      request('posts?'+new URLSearchParams({search,status:filter})).then(x=>{if(!cancelled){setRows(x.rows);setCursor(x.next);setError('');}})
+      request('posts?'+new URLSearchParams({summary:1,search,status:filter})).then(x=>{if(!cancelled){setRows(x.rows);setCursor(x.next);setError('');}})
       .catch(e=>{if(!cancelled)setError(e.message);}).finally(()=>{if(!cancelled)setLoading(false);});
     },250);
     return ()=>{cancelled=true;clearTimeout(timer);};
@@ -153,50 +152,15 @@ export default function WorkspacePosts({onExit,themeControl}) {
       </select></div>
     <div className="result-grid">{rows.map(r=><article className="post-list-card" key={r.id}><button className="result-card" onClick={()=>{setId(r.id);setCreating(false);setEditorKey(k=>k+1);setUrl(r.id);}}>
       {r.document.cover&&r.document.cover.mode!=='none'&&<img className="post-thumbnail" loading="lazy"
-        src={r.document.cover.assetId?apiRoot+'media/'+r.document.cover.assetId:apiRoot+'posts/'+r.id+'/thumbnail'}
+        src={apiRoot+'posts/'+r.id+'/thumbnail?v='+r.revision}
         onError={e=>{e.currentTarget.style.display='none';}} alt=""/>}
       <span className={'status '+(r.published?'done':'review')}>{r.published?'Опубликовано':'Черновик'}</span>
       <h3>{title(r.document)}</h3><small>{r.origin==='dot'?'Dot · ':''}{new Date(r.updated_at).toLocaleDateString('ru-RU')} · Открыть ↗</small>
     </button><DeleteButton iconOnly className="post-card-delete" label={'Удалить пост «'+title(r.document)+'»'} onClick={()=>setRemoval(r)}/></article>)}</div>
     {!loading&&!rows.length&&<p>Постов пока нет. Создайте первый пост или поставьте задачу Dot.</p>}
-    {cursor&&<button onClick={async()=>{try{const x=await request('posts?'+new URLSearchParams({search,status:filter,cursor}));setRows(old=>[...old,...x.rows]);setCursor(x.next);}catch(e){setError(e.message);}}}>Показать ещё</button>}
+    {cursor&&<button onClick={async()=>{try{const x=await request('posts?'+new URLSearchParams({summary:1,search,status:filter,cursor}));setRows(old=>[...old,...x.rows]);setCursor(x.next);}catch(e){setError(e.message);}}}>Показать ещё</button>}
     </>}
   </section>;
-}
-function PostLibrary({active,onOpen,onNew,refresh,onClose,onDelete}) {
-  const [rows,setRows]=useState([]),[search,setSearch]=useState(''),[filter,setFilter]=useState('all');
-  const [next,setNext]=useState(null),[error,setError]=useState('');
-  const [archiveEnabled,setArchiveEnabled]=useState(false);
-  useEffect(()=>{
-    let live=true;const timer=setTimeout(()=>request('posts?'+new URLSearchParams({search,status:filter})).then(x=>{
-      if(live){setRows(x.rows);setNext(x.next);setArchiveEnabled(!!x.archiveEnabled);setError('');}
-    }).catch(e=>{if(live)setError(e.message);}),180);
-    return ()=>{live=false;clearTimeout(timer);};
-  },[search,filter,refresh]);
-  const group=r=>r.pinned?'Закреплённые':new Date(r.updated_at).toDateString()===new Date().toDateString()?'Сегодня':'Ранее';
-  return <aside className="post-library" aria-label="Библиотека постов">
-    <div className="library-head"><strong>Мои посты</strong><button title="Свернуть библиотеку" onClick={onClose}>‹</button></div>
-    <button className="library-new" onClick={onNew}>＋ Новый пост</button>
-    <input placeholder="Поиск по тексту" aria-label="Поиск по тексту постов" value={search} onChange={e=>setSearch(e.target.value)}/>
-    <div className="library-filters">{[['all','Все'],['draft','Черновики'],['scheduled','Отложены'],['published','Опубликованы'],['edited','Изменены'],['error','Ошибки'],...(archiveEnabled?[['archive','Архив']]:[])].map(([k,l])=>
-      <button key={k} className={filter===k?'active':''} onClick={()=>setFilter(k)}>{l}</button>)}</div>
-    {error&&<p role="alert">{error}</p>}
-    {['Закреплённые','Сегодня','Ранее'].map(g=>rows.some(r=>group(r)===g)&&<div key={g} className="library-group"><small>{g}</small>
-      {rows.filter(r=>group(r)===g).map(r=><div key={r.id} className={'library-entry '+(active===r.id?'active':'')}>
-        <button className="library-card" onClick={()=>onOpen(r.id)}>
-          <strong>{r.pinned?'★ ':''}{title(r.document)}</strong><span>{r.scheduled?'Отложен':r.has_error?'Ошибка':r.edited?'Изменён':r.published?'Опубликован':'Черновик'} · {new Date(r.updated_at).toLocaleDateString('ru-RU')}</span>
-        </button>
-        <details><summary aria-label="Действия с постом">⋯</summary>
-          <button onClick={async()=>{try{const {row}=await request('posts/'+r.id+'/library','POST',{pinned:!r.pinned});setRows(a=>a.map(x=>x.id===r.id?{...x,...row}:x));}catch(e){setError(e.message);}}}>
-            {r.pinned?'Открепить':'Закрепить'}</button>
-          <DeleteButton label="Удалить пост" onClick={()=>onDelete(r)}/>
-          {archiveEnabled&&<button onClick={async()=>{try{await request('posts/'+r.id+'/library','POST',{archived:!r.archived});setRows(a=>a.filter(x=>x.id!==r.id));}catch(e){setError(e.message);}}}>
-            {r.archived?'Восстановить':'В архив'}</button>}
-        </details>
-      </div>)}</div>)}
-    {!rows.length&&!error&&<small>Постов не найдено</small>}
-    {next&&<button onClick={async()=>{try{const x=await request('posts?'+new URLSearchParams({search,status:filter,cursor:next}));setRows(a=>[...a,...x.rows]);setNext(x.next);}catch(e){setError(e.message);}}}>Ещё</button>}
-  </aside>;
 }
 function PostEditor({id:initialId,destinations,templates,canManageTemplates,onTemplateSaved,onDelete,removedCount,themeControl,canManage,canPartners,onPartners,onDeliverySettings,settingsDialogs,onBack,onCreated,onOpen,onNew}) {
   const [doc,setDoc]=useState(emptyDocument),[ready,setReady]=useState(!initialId),[saveState,setSaveState]=useState(''),[error,setError]=useState('');
@@ -358,16 +322,23 @@ function PostEditor({id:initialId,destinations,templates,canManageTemplates,onTe
   useEffect(()=>{
     if(origin!=='dot'||doc.cover.mode!=='faber'||doc.cover.assetId)return;
     let live=true;
+    let attempts=0,checking=false;
     const timer=setInterval(async()=>{
+      if(checking||document.hidden)return;
+      if(++attempts>30){clearInterval(timer);setError('Обложка пока не готова. Обновите страницу позже.');return;}
       const s=state.current;
       if(!s.id||s.queue||s.conflict)return;
+      checking=true;
       try{
+        const status=await request('posts/'+s.id+'/cover-status');
+        if(!live||status.revision===s.revision&&!status.failed)return;
+        if(status.failed&&status.revision===s.revision){clearInterval(timer);setError('Не удалось создать обложку');return;}
         const {row}=await request('posts/'+s.id);
         if(!live||row.revision===s.revision||s.queue)return;
         if(JSON.stringify(s.doc)!==s.saved){s.conflict=row;setConflict(row);return;}
         const document=materializePostSignature(row.document);
         s.revision=row.revision;s.doc=document;s.saved=JSON.stringify(document);setDoc(document);
-      }catch{}
+      }catch{}finally{checking=false;}
     },4000);
     return ()=>{live=false;clearInterval(timer);};
   },[origin,doc.cover.mode,doc.cover.assetId]);

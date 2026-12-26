@@ -205,9 +205,23 @@ export default function WorkspaceLeads({onTaskCreated}){
  const readId=()=>new URL(location.href).searchParams.get('lead')||'';
  const [id,setId]=useState(''),[view,setView]=useState('list'),[data,setData]=useState(null),[error,setError]=useState('');
  const [filter,setFilter]=useState('today'),[status,setStatus]=useState(''),[search,setSearch]=useState(''),[dialog,setDialog]=useState(''),[owner,setOwner]=useState('');
- async function load(){setError('');try{setData(await leadApi());}catch(e){setError(e.message);}}
+ const [page,setPage]=useState(0),[version,reload]=useState(0);
+ function load(){reload(n=>n+1);}
+ useEffect(()=>setPage(0),[filter,status,owner,search]);
  useEffect(()=>{
-  setId(readId());load();
+  if(id||view!=='list')return;
+  let live=true;
+  const timer=setTimeout(()=>{
+   setError('');
+   leadApi('?'+new URLSearchParams({filter,status,owner,q:search,page})).then(x=>{
+    if(!live)return;
+    if(page&&!x.rows.length)setPage(page-1);else setData(x);
+   }).catch(e=>{if(live)setError(e.message);});
+  },search?250:0);
+  return ()=>{live=false;clearTimeout(timer);};
+ },[filter,status,owner,search,page,version,id,view]);
+ useEffect(()=>{
+  setId(readId());
   function pop(){setId(readId());setView('list');}
   window.addEventListener('popstate',pop);return()=>window.removeEventListener('popstate',pop);
  },[]);
@@ -216,34 +230,16 @@ export default function WorkspaceLeads({onTaskCreated}){
  if(id)return <div className="workspace-ui lead-workspace"><LeadDetail key={id} id={id} today={data?.today||new Date().toISOString().slice(0,10)} onBack={()=>open('')}/></div>;
  if(view==='profile')return <div className="workspace-ui lead-workspace"><Profile onBack={()=>setView('list')}/></div>;
  const rows=data?.rows||[],today=data?.today||'';
- const isOpen=r=>r.status!=='closed',next=r=>day(r.next_date);
- const counts={
-  today:rows.filter(r=>isOpen(r)&&next(r)&&next(r)<=today).length,
-  overdue:rows.filter(r=>isOpen(r)&&next(r)&&next(r)<today).length,
-  all:rows.length,contact:rows.filter(r=>isOpen(r)&&!r.has_contact).length,
-  noaction:rows.filter(r=>isOpen(r)&&!r.next_type).length
- };
- const filtered=rows.filter(r=>{
-  if(status&&r.status!==status)return false;
-  if(owner&&r.owner!==owner)return false;
-  if(search&&!([r.name,r.domain].join(' ').toLowerCase().includes(search.toLowerCase().trim())))return false;
-  if(filter==='today')return isOpen(r)&&next(r)&&next(r)<=today;
-  if(filter==='overdue')return isOpen(r)&&next(r)&&next(r)<today;
-  if(filter==='write')return isOpen(r)&&next(r)&&next(r)<=today&&['write','followup'].includes(r.next_type);
-  if(filter==='reply')return isOpen(r)&&next(r)&&next(r)<=today&&r.next_type==='reply';
-  if(filter==='contact')return isOpen(r)&&!r.has_contact;
-  if(filter==='noaction')return isOpen(r)&&!r.next_type;
-  return true;
- }).sort((a,b)=>(next(a)||'9999').localeCompare(next(b)||'9999'));
+ const next=r=>day(r.next_date),counts=data?.counts||{},filtered=rows;
  return <div className="workspace-ui lead-workspace">
   <div className="section-head workspace-section-head"><h1>Лиды</h1>
    <div className="lead-actions"><button onClick={()=>setView('profile')}>Профиль студии</button><button onClick={()=>setDialog('matches')}>Совпадения</button><button className="primary" onClick={()=>setDialog('task')}>+ Найти клиентов</button></div></div>
   <Notice error={error}/>{error&&<button onClick={load}>Повторить</button>}
   <div className="lead-tabs">{[['today','Сегодня'],['overdue','Просрочено'],['all','Все'],['contact','Найти контакт'],['noaction','Без действия']].map(([k,l])=>
-   <button key={k} className={filter===k?'active':''} onClick={()=>setFilter(k)}>{l} · {counts[k]}</button>)}</div>
+   <button key={k} className={filter===k?'active':''} onClick={()=>setFilter(k)}>{l} · {counts[k]??"…"}</button>)}</div>
   <div className="lead-filters"><WorkspaceField label="Поиск" value={search} onChange={setSearch} placeholder="Компания или домен"/>
    <WorkspaceField label="Статус" value={status} onChange={setStatus} options={[['','Все статусы'],...statuses]}/>
-   <WorkspaceField label="Ответственный" value={owner} onChange={setOwner} options={[['','Все'],...[...new Set([data?.currentOwner,...rows.map(r=>r.owner)].filter(Boolean))].map(x=>[x,x===data?.currentOwner?'Мои · '+x:x])]}/>
+   <WorkspaceField label="Ответственный" value={owner} onChange={setOwner} options={[['','Все'],...[...new Set([data?.currentOwner,...(data?.owners||[])].filter(Boolean))].map(x=>[x,x===data?.currentOwner?'Мои · '+x:x])]}/>
    {filter==='today'&&<WorkspaceField label="Действие" value="" onChange={v=>setFilter(v||'today')} options={[['','Все действия'],['write','Написать'],['reply','Ответить']]}/>}
    {['write','reply'].includes(filter)&&<WorkspaceField label="Действие" value={filter} onChange={v=>setFilter(v||'today')} options={[['','Все действия'],['write','Написать'],['reply','Ответить']]}/>}
   </div>
@@ -253,9 +249,14 @@ export default function WorkspaceLeads({onTaskCreated}){
     <td data-label="Сайт"><External url={r.website}>{r.domain}</External></td><td data-label="Статус"><span className="lead-badge">{label(leadStatuses,r.status)}</span></td>
     <td data-label="Последний контакт">{date(r.last_contact_at)}</td><td data-label="Следующее действие">{r.next_type?<><b>{label(actionTypes,r.next_type)}</b><small>{next(r)===today?'Сегодня':next(r)&&next(r)<today?'Просрочено · '+next(r).split('-').reverse().join('.'):next(r)?.split('-').reverse().join('.')}</small></>:'—'}</td>
    </tr>)}</tbody></table>
-   {!filtered.length&&<div className="lead-empty"><h3>{rows.length?'По фильтрам ничего нет':'Пока нет лидов'}</h3>
-    <p>{rows.length?'Выберите другой фильтр.':'Поставьте Dot задачу найти компании.'}</p>
-    {rows.length?<button onClick={()=>{setFilter('all');setStatus('');setSearch('');setOwner('');}}>Показать все</button>:<button className="primary" onClick={()=>setDialog('task')}>Найти клиентов</button>}</div>}
+   {(page>0||data?.more)&&<div className="lead-actions">
+    <button disabled={!page} onClick={()=>setPage(page-1)}>Назад</button>
+    <span>Страница {page+1}</span>
+    <button disabled={!data?.more} onClick={()=>setPage(page+1)}>Далее</button>
+   </div>}
+   {data&&!filtered.length&&<div className="lead-empty"><h3>{counts.all?'По фильтрам ничего нет':'Пока нет лидов'}</h3>
+    <p>{counts.all?'Выберите другой фильтр.':'Поставьте Dot задачу найти компании.'}</p>
+    {counts.all?<button onClick={()=>{setFilter('all');setStatus('');setSearch('');setOwner('');}}>Показать все</button>:<button className="primary" onClick={()=>setDialog('task')}>Найти клиентов</button>}</div>}
   </div>}
   {dialog==='task'&&<LeadTaskDialog onClose={()=>setDialog('')} onCreated={({id})=>{onTaskCreated?.(id);}}/>}
   {dialog==='matches'&&<MatchDialog onClose={()=>setDialog('')} onChanged={load}/>}

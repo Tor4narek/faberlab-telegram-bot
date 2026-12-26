@@ -1,3 +1,5 @@
+import {handleMedia} from '../../../../../lib/workspace-media-handler.mjs';
+import {postThumbnail} from '../../../../../lib/post-thumbnail.mjs';
 import { isSameOrigin } from '../../../../../lib/request-origin.mjs';
 import { getPool } from '../../../../../lib/db.mjs';
 import { workspaceActor, assertTarget, assertDocument, assertPost, assertMedia, assertDocumentMedia, actorKey } from '../../../../../lib/workspace-identity.mjs';
@@ -8,9 +10,7 @@ import { emojiPacks, importEmojiPack, updateEmojiPack, emojiPreview } from '../.
 import { managedEmojiSets, convertMediaEmoji, emojiConversionVerified } from '../../../../../lib/workspace-emoji-conversion.mjs';
 import { DocumentError, emptyDocument } from '../../../../../lib/post-document.mjs';
 import { createPost, updatePost, getPost, listPosts, syncAllSources, syncSource, hydrateCover, storeMedia, mediaById, mediaBytes, postWithDeliveries, setPostFlags, removePost } from '../../../../../lib/workspace-posts.mjs';
-import { assetStream, rangeStream, blobEnabled, registerAsset, uploadReservation, MAX_ASSET_BYTES } from '../../../../../lib/workspace-assets.mjs';
 import { start } from 'workflow/api';
-import { assetWorkflow } from '../../../../../workflows/assets.mjs';
 import { scheduledPostWorkflow } from '../../../../../workflows/schedules.mjs';
 import { saveSchedule, cancelSchedule } from '../../../../../lib/workspace-schedules.mjs';
 import { operateMessage, resolveMessageOperation } from '../../../../../lib/workspace-messages.mjs';
@@ -91,38 +91,7 @@ async function handle(req,context) {
       if(req.method==='GET')return json(await publicationSettings(db,workspaceId));
       if(req.method==='POST')return json(await savePublicationSettings(db,await req.json(),workspaceId));
     }
-    if(resource==='media'&&id==='capabilities'&&req.method==='GET')
-      return json({localUpload:!!process.env.WORKSPACE_MEDIA_DIR,directUpload:blobEnabled()&&!process.env.WORKSPACE_MEDIA_DIR,maxBytes:blobEnabled()?MAX_ASSET_BYTES:3000000});
-    if(resource==='media'&&id==='complete'&&req.method==='POST'){
-      const body=await req.json(),metadata=await uploadReservation(db,body.pathname,actor),row=await registerAsset(db,body.pathname,metadata);
-      if(row.status!=='ready')await start(assetWorkflow,[row.id]);
-      return json(row,201);
-    }
-    if(resource==='media'&&action==='retry'&&req.method==='POST'){
-      await assertMedia(db,actor,id);
-      const row=await mediaById(db,id);if(!row.pathname)throw new DocumentError('Повтор не требуется');
-      await start(assetWorkflow,[id]);return json({ok:true},202);
-    }
-    if (resource === 'media' && id && req.method === 'GET') {
-      await assertMedia(db,actor,id);
-      const media = await mediaById(db,id);
-      const size=Number(media.size||media.content?.length),headers={'Content-Type':media.mime,'Cache-Control':'private, no-store',
-        'X-Content-Type-Options':'nosniff','Accept-Ranges':'bytes','Content-Length':String(size)};
-      const range=req.headers.get('range'),match=range&&/^bytes=(\d+)-(\d*)$/.exec(range);
-      if(range){
-        if(!match||Number(match[1])>=size)return new Response(null,{status:416,headers:{'Content-Range':'bytes */'+size}});
-        const from=Number(match[1]),to=Math.min(match[2]?Number(match[2]):size-1,size-1);
-        if(to<from)return new Response(null,{status:416});
-        return new Response(rangeStream(await assetStream(media),from,to),{status:206,headers:{...headers,'Content-Length':String(to-from+1),'Content-Range':'bytes '+from+'-'+to+'/'+size}});
-      }
-      return new Response(await assetStream(media),{headers});
-    }
-    if (resource === 'media' && req.method === 'POST') {
-      if (Number(req.headers.get('content-length')||0)>4_000_000) throw new DocumentError('Файл слишком большой',413);
-      const form = await req.formData(), file = form.get('file');
-      if (!file || typeof file === 'string' || file.size > 3_000_000) throw new DocumentError('Нужен файл до 3 МБ',413);
-      return json(await storeMedia(db,Buffer.from(await file.arrayBuffer()),actor.id),201);
-    }
+    if(resource==='media')return await handleMedia({db,actor,req,id,action,json});
     if (resource === 'cover' && req.method === 'POST') {
       const body = await req.json();
       if (typeof body.title !== 'string' || !body.title.trim() || body.title.length>120 || typeof body.toolName!=='string' || body.toolName.length>100)
@@ -146,7 +115,7 @@ async function handle(req,context) {
     }
     if (resource === 'posts' && !id && req.method === 'GET') {
       const q = new URL(req.url).searchParams;
-      return json(await listPosts(db,{cursor:q.get('cursor'),search:q.get('search')||'',status:['all','draft','published','scheduled','edited','error','archive'].includes(q.get('status'))?q.get('status'):'all',limit:q.get('limit')||30,targets:actor.targets}));
+      return json(await listPosts(db,{summary:q.get('summary')==='1',cursor:q.get('cursor'),search:q.get('search')||'',status:['all','draft','published','scheduled','edited','error','archive'].includes(q.get('status'))?q.get('status'):'all',limit:q.get('limit')||30,targets:actor.targets}));
     }
     if (resource === 'posts' && !id && req.method === 'POST') {
       const body = await req.json();
@@ -158,7 +127,13 @@ async function handle(req,context) {
     if (resource === 'posts' && id) {
       let post = await getPost(db,id);
       await assertPost(db,actor,post);
-      if (post.origin !== 'manual') post = await syncSource(db,post.origin,post.source_id) || post;
+      if(req.method==='GET'&&action==='cover-status'){
+        const run=(await db.query(`SELECT r.status FROM workspace_events e LEFT JOIN workspace_event_runs r
+          ON r.event_id=e.id AND r.handler='workspace' WHERE e.type='cover.requested'
+          AND e.payload->>'postId'=$1 ORDER BY e.created_at DESC LIMIT 1`,[id])).rows[0];
+        return json({revision:post.revision,failed:run?.status==='failed'});
+      }
+      if (post.origin !== 'manual' && action!=='thumbnail') post = await syncSource(db,post.origin,post.source_id) || post;
       await assertPost(db,actor,post);
       if(req.method==='GET'&&action==='cover-source'){
         const source=await dotCoverSource(db,post);
@@ -174,9 +149,7 @@ async function handle(req,context) {
       if (req.method === 'GET' && action === 'thumbnail') {
         post=await hydrateCover(db,post);
         if(!post.document.cover?.assetId) return json({error:'Обложка не готова'},404);
-        const media=await mediaById(db,post.document.cover.assetId);
-        const {default:sharp}=await import('sharp');
-        const thumb=await sharp(await mediaBytes(media)).resize({width:480,withoutEnlargement:true}).png().toBuffer();
+        const thumb=await postThumbnail(db,post.document.cover.assetId);
         return new Response(thumb,{headers:{'Content-Type':'image/png','Cache-Control':'private, max-age=60'}});
       }
       if (req.method === 'GET' && !action) {

@@ -48,5 +48,14 @@ test('Only new cards send an ID-only notification and mail failures preserve the
     const disabled=await create({notificationOptions:{...notificationOptions,env:{DOT_NOTIFICATION_ENABLED:'1'}}});
     assert.equal((await dotHandoffStatus(db,disabled)).status,undefined);
     assert.equal(sent.length,1);
+    const queued=randomUUID();
+    const options={requestId:queued,notificationOptions:{...notificationOptions,queued:true}};
+    await Promise.all([create(options),create(options)]);
+    assert.equal((await dotHandoffStatus(db,queued)).status,'pending');
+    assert.equal(sent.length,1);
+    await Promise.all([1,2].map(()=>notifyDotOfNewTask(db,queued,notificationOptions)));
+    assert.equal(sent.length,2);
+    assert.equal(sent[1].text,queued);
+    assert.equal((await dotHandoffStatus(db,queued)).status,'sent');
   }finally{await db.close();}
 });

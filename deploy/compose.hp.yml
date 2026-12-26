@@ -16,7 +16,7 @@ services:
       timeout: 3s
       retries: 20
   web:
-    image: faberlab-workspace:001be9d
+    image: faberlab-workspace:${WORKSPACE_TAG:?Set WORKSPACE_TAG}
     # HP cannot reach the currently resolved Telegram address; TLS still verifies api.telegram.org.
     extra_hosts:
       - "api.telegram.org:149.154.167.220"
@@ -27,6 +27,10 @@ services:
     environment:
       DATABASE_URL: postgres://workspace:${DB_PASSWORD}@db:5432/workspace
       WORKFLOW_TARGET_WORLD: "@workflow/world-postgres"
+      WORKFLOW_POSTGRES_WORKER_CONCURRENCY: "4"
+      WORKFLOW_POSTGRES_POLL_INTERVAL_MS: "2000"
+      TELEGRAM_TRANSPORT: polling
+      WORKSPACE_MAINTENANCE: "1"
       WORKSPACE_MEDIA_DIR: /data/media
       PUBLIC_BASE_URL: https://workplace.faberlab.tech
       WORKFLOW_LOCAL_BASE_URL: http://localhost:3000
@@ -40,8 +44,23 @@ services:
     depends_on:
       db:
         condition: service_healthy
+  maintenance:
+    image: faberlab-workspace:${WORKSPACE_TAG:?Set WORKSPACE_TAG}
+    command: ["node","scripts/maintenance.mjs"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://workspace:${DB_PASSWORD}@db:5432/workspace
+      CRON_SECRET: ${CRON_SECRET:?Set CRON_SECRET}
+      DOT_NOTIFICATION_ENABLED: ${DOT_NOTIFICATION_ENABLED:-0}
+      DOT_NOTIFICATION_SMTP_PASSWORD: ${DOT_NOTIFICATION_SMTP_PASSWORD:-}
+    networks: [internal, edge]
+    depends_on: [web]
+    healthcheck:
+      test: ["CMD", "node", "-e", "process.exit(Date.now()-require('fs').statSync('/tmp/heartbeat').mtimeMs>180000?1:0)"]
+      interval: 60s
+      start_period: 90s
   init:
-    image: faberlab-workspace:001be9d
+    image: faberlab-workspace:${WORKSPACE_TAG:?Set WORKSPACE_TAG}
     profiles: ["init"]
     environment:
       DATABASE_URL: postgres://workspace:${DB_PASSWORD}@db:5432/workspace
@@ -50,7 +69,7 @@ services:
     networks:
       - internal
   telegram-poller:
-    image: faberlab-workspace:001be9d
+    image: faberlab-workspace:${WORKSPACE_TAG:?Set WORKSPACE_TAG}
     command: ["node","scripts/telegram-poller.mjs"]
     restart: unless-stopped
     env_file: .env
