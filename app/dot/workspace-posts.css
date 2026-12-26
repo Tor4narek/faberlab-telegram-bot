@@ -20,9 +20,6 @@
 .post-options label{margin:12px 0}
 .post-options .check{display:flex;align-items:center;gap:8px}
 .post-options .check input{margin:0}
-.post-publication-settings{margin:12px 0;padding:12px 16px;border:1px solid #ffffff20;border-radius:12px}
-.post-publication-settings summary{cursor:pointer}
-.post-publication-settings select{max-width:480px}
 .cover-thumb{display:block;max-width:260px;width:100%;border-radius:12px}
 .button-fields{display:grid;grid-template-columns:1fr 1.3fr 65px auto;gap:6px;align-items:end}
 .button-fields label{min-width:0}
