@@ -576,14 +576,17 @@ try{
   // A newly connected channel is available to publication settings immediately.
   manageAccess=true;
   await page.goto(process.env.TEST_URL||'http://localhost:3210/dot');
-  await page.getByRole('navigation',{name:'Разделы Workspace'}).getByRole('button',{name:/Посты/}).click();
-  await page.getByRole('button',{name:'Доступ',exact:true}).click();
-  const access=page.getByRole('dialog',{name:'Доступ к каналам'});
+  const workspaceNav=page.getByRole('navigation',{name:'Разделы Workspace'});
+  await workspaceNav.getByRole('button',{name:'Настройки',exact:true}).click();
+  await page.getByRole('button',{name:'Настроить доступ',exact:true}).click();
+  const access=page.getByRole('dialog',{name:'Доступ к Workspace'});
   await access.getByLabel('Обнаруженные каналы').selectOption('-1002');
   await access.getByRole('button',{name:'Подключить выбранный'}).click();
   await access.getByLabel('Новый канал',{exact:true}).waitFor();
   await access.getByRole('button',{name:'Закрыть'}).click();
+  await workspaceNav.getByRole('button',{name:'Посты',exact:true}).click();
   await page.getByRole('button',{name:'Настройки публикации'}).click();
+  assert.equal(await page.getByRole('button',{name:'Доступ',exact:true}).count(),0);
   await page.getByLabel('Приватный тестовый канал').getByRole('option',{name:'Новый канал'}).waitFor({state:'attached'});
   await page.getByLabel('Приватный тестовый канал').selectOption('-1002');
   const mini=await browser.newPage({viewport:{width:1200,height:850}});

@@ -10,7 +10,6 @@ import { uploadMedia } from './media-client';
 import { canonicalTimeZone, zonedDateTime, localDateTime } from '../../lib/time-zone.mjs';
 import { telegramPostLink } from '../../lib/telegram-post-link.mjs';
 import PostPreview from './post-preview';
-import WorkspaceAccess from './workspace-access';
 import WorkspacePartners from './workspace-partners';
 import WorkspacePublicationSettings from './workspace-publication-settings';
 import PostCover from './post-cover-editor';
@@ -61,7 +60,7 @@ function currentPost() {
 }
 export default function WorkspacePosts({onExit,themeControl}) {
   const [id,setId]=useState(null),[creating,setCreating]=useState(false),[loaded,setLoaded]=useState(false),[editorKey,setEditorKey]=useState(0);
-  const [canManage,setCanManage]=useState(false),[accessOpen,setAccessOpen]=useState(false);
+  const [canManage,setCanManage]=useState(false);
   const [canPartners,setCanPartners]=useState(false),[partnersOpen,setPartnersOpen]=useState(false);
   const [deliverySettings,setDeliverySettings]=useState(false);
   const [section,setSection]=useState('posts'),[templates,setTemplates]=useState([]);
@@ -118,9 +117,8 @@ export default function WorkspacePosts({onExit,themeControl}) {
   const deleteDialog=removal&&<DeletePostDialog key={removal.id} post={removal} onClose={()=>setRemoval(null)} onConfirm={deletePost}/>;
   if(id||creating) return <><PostEditor key={editorKey} id={id} destinations={destinations}
     onDelete={setRemoval} removedCount={removedCount}
-    templates={templates} canManageTemplates={canManageTemplates} onTemplateSaved={row=>setTemplates(list=>[...list.filter(item=>item.id!==row.id),row].sort((a,b)=>a.name.localeCompare(b.name,'ru')))} themeControl={themeControl} canManage={canManage} onManage={()=>setAccessOpen(true)} canPartners={canPartners} onPartners={()=>setPartnersOpen(true)}
-    accessPanel={<>{accessOpen&&<WorkspaceAccess request={request} onClose={()=>setAccessOpen(false)} onChanged={refreshDestinations}/>}
-      {partnersOpen&&<WorkspacePartners request={request} destinations={destinations} onClose={()=>setPartnersOpen(false)} onChanged={()=>refreshDestinations().catch(e=>setError(e.message))}/>}
+    templates={templates} canManageTemplates={canManageTemplates} onTemplateSaved={row=>setTemplates(list=>[...list.filter(item=>item.id!==row.id),row].sort((a,b)=>a.name.localeCompare(b.name,'ru')))} themeControl={themeControl} canManage={canManage} canPartners={canPartners} onPartners={()=>setPartnersOpen(true)}
+    settingsDialogs={<>{partnersOpen&&<WorkspacePartners request={request} destinations={destinations} onClose={()=>setPartnersOpen(false)} onChanged={()=>refreshDestinations().catch(e=>setError(e.message))}/>}
       {deliverySettings&&<WorkspaceDialog title="Настройки публикации" onClose={()=>setDeliverySettings(false)} size="wide">
         <WorkspacePublicationSettings request={request} destinations={destinations}/></WorkspaceDialog>}</>}
     onDeliverySettings={()=>setDeliverySettings(true)}
@@ -132,9 +130,8 @@ export default function WorkspacePosts({onExit,themeControl}) {
     {deleteDialog}
     <div className="section-head workspace-section-head"><h1>Посты</h1>
       <div className="post-list-actions">{canManage&&<button onClick={()=>setDeliverySettings(true)}>Настройки публикации</button>}
-        {canManage&&<button onClick={()=>setAccessOpen(true)}>Доступ</button>}{canPartners&&<button onClick={()=>setPartnersOpen(true)}>Боты</button>}
+        {canPartners&&<button onClick={()=>setPartnersOpen(true)}>Боты</button>}
         <button className="primary-action" onClick={()=>{setEditorKey(k=>k+1);setCreating(true);setNewUrl();}}>＋ Новый пост</button></div></div>
-    {accessOpen&&<WorkspaceAccess request={request} onClose={()=>setAccessOpen(false)} onChanged={refreshDestinations}/>}
     {partnersOpen&&<WorkspacePartners request={request} destinations={destinations} onClose={()=>setPartnersOpen(false)} onChanged={()=>refreshDestinations().catch(e=>setError(e.message))}/>}
     {deliverySettings&&<WorkspaceDialog title="Настройки публикации" onClose={()=>setDeliverySettings(false)} size="wide">
       <WorkspacePublicationSettings request={request} destinations={destinations}/></WorkspaceDialog>}
@@ -201,7 +198,7 @@ function PostLibrary({active,onOpen,onNew,refresh,onClose,onDelete}) {
     {next&&<button onClick={async()=>{try{const x=await request('posts?'+new URLSearchParams({search,status:filter,cursor:next}));setRows(a=>[...a,...x.rows]);setNext(x.next);}catch(e){setError(e.message);}}}>Ещё</button>}
   </aside>;
 }
-function PostEditor({id:initialId,destinations,templates,canManageTemplates,onTemplateSaved,onDelete,removedCount,themeControl,canManage,onManage,canPartners,onPartners,onDeliverySettings,accessPanel,onBack,onCreated,onOpen,onNew}) {
+function PostEditor({id:initialId,destinations,templates,canManageTemplates,onTemplateSaved,onDelete,removedCount,themeControl,canManage,canPartners,onPartners,onDeliverySettings,settingsDialogs,onBack,onCreated,onOpen,onNew}) {
   const [doc,setDoc]=useState(emptyDocument),[ready,setReady]=useState(!initialId),[saveState,setSaveState]=useState(''),[error,setError]=useState('');
   const [mode,setMode]=useState('visual'),[preview,setPreview]=useState(null),[busy,setBusy]=useState(false),[suggested,setSuggested]=useState(null);
   const [published,setPublished]=useState(false),[deliveries,setDeliveries]=useState([]);
@@ -574,7 +571,7 @@ function PostEditor({id:initialId,destinations,templates,canManageTemplates,onTe
     <div className="post-editor-head"><button type="button" className="editor-head-icon" title="К списку постов" aria-label="К списку постов" onClick={()=>act(leave)}><EditorIcon name="back"/></button>
       <button type="button" className="editor-head-icon" title={libraryOpen?'Свернуть библиотеку':'Открыть библиотеку'} aria-label="Библиотека постов" aria-expanded={libraryOpen} onClick={()=>setLibraryOpen(!libraryOpen)}><EditorIcon name="panel"/></button>
       <div className="editor-title"><strong>{title(doc)}</strong><small role="status">{saveState||'Новый черновик'}</small></div>
-      <div className="post-head-actions desktop-editor-actions">{themeControl}{canManage&&<><button type="button" onClick={onManage}>Доступ</button><button type="button" onClick={onDeliverySettings}>Доставка</button></>}{canPartners&&<button type="button" onClick={onPartners}>Боты</button>}<button type="button" aria-expanded={settingsOpen} aria-controls="post-settings-drawer" onClick={()=>setSettingsOpen(true)}><EditorIcon name="settings"/> Настройки поста</button>
+      <div className="post-head-actions desktop-editor-actions">{themeControl}{canManage&&<button type="button" onClick={onDeliverySettings}>Доставка</button>}{canPartners&&<button type="button" onClick={onPartners}>Боты</button>}<button type="button" aria-expanded={settingsOpen} aria-controls="post-settings-drawer" onClick={()=>setSettingsOpen(true)}><EditorIcon name="settings"/> Настройки поста</button>
       {button('Сохранить',()=>save(true))}<button className="primary-action" disabled={publicationDisabled} onClick={()=>act(check)}>Публикация</button></div>
       <button type="button" className="mobile-editor-actions editor-head-icon" aria-label="Действия с постом" aria-expanded={!!actionAnchor}
         onClick={e=>setActionAnchor(actionAnchor?null:e.currentTarget)}><EditorIcon name="more"/></button>
@@ -584,7 +581,7 @@ function PostEditor({id:initialId,destinations,templates,canManageTemplates,onTe
           <button type="button" onClick={()=>{setActionAnchor(null);setSettingsOpen(true);}}>Настройки поста</button>
           <button type="button" disabled={busy} onClick={()=>{setActionAnchor(null);act(()=>save(true));}}>Сохранить</button>
           <button type="button" disabled={publicationDisabled} onClick={()=>{setActionAnchor(null);act(check);}}>Публикация</button>
-          {canManage&&<><button type="button" onClick={()=>{setActionAnchor(null);onManage();}}>Доступ</button><button type="button" onClick={()=>{setActionAnchor(null);onDeliverySettings();}}>Доставка</button></>}
+          {canManage&&<button type="button" onClick={()=>{setActionAnchor(null);onDeliverySettings();}}>Доставка</button>}
           {canPartners&&<button type="button" onClick={()=>{setActionAnchor(null);onPartners();}}>Боты</button>}
           {state.current.id&&<DeleteButton label="Удалить пост" disabled={busy} onClick={removeCurrent}/>}
         </div>
@@ -760,6 +757,6 @@ function PostEditor({id:initialId,destinations,templates,canManageTemplates,onTe
         </DialogActions>
       </form>
     </WorkspaceDialog>}
-    {accessPanel}
+    {settingsDialogs}
   </section>;
 }
