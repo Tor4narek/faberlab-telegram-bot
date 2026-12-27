@@ -1,17 +1,19 @@
-# Faber Lab — редактор Telegram-постов
+# Faber Lab Workspace
 
-## Автоматическая отправка черновиков из GitHub
+[Открыть Workspace](https://workplace.faberlab.tech/) · [Код production](https://github.com/Tor4narek/faberlab-telegram-bot/tree/prototype/dot-mcp) · [Инструкция для сервера](https://github.com/Tor4narek/faberlab-telegram-bot/blob/prototype/dot-mcp/deploy/README.md)
 
-Dot может работать только через браузер GitHub: создает новый JSON-файл в `inbox/` и коммитит его в `main`. GitHub Actions отправит черновик в API бота. Канал публикации этот workflow не трогает.
+В одной системе команда ставит задачи агенту, проверяет черновики постов, ведёт лиды и управляет публикациями. Решение об отправке письма или публикации принимает редактор.
 
-Перед запуском добавьте repository secret `DOT_INGEST_API_KEY` в **Settings → Secrets and variables → Actions → New repository secret**. Возьмите значение из локального `.env.local` проекта и не добавляйте его в файлы репозитория. Workflow `.github/workflows/submit-draft.yml` срабатывает на push `inbox/*.json` в `main`.
+| Версия | Назначение |
+| --- | --- |
+| **prototype/dot-mcp** | Рабочая версия с Канбаном, лидами, MCP, Telegram и Docker Compose |
+| **main** | Предыдущая версия редактора Telegram. Инструкции ниже относятся к ней |
 
-Имя файла уникально для одного релиза и используется как idempotency key. Если файл с тем же именем уже отправлялся, не переписывайте его для новой версии: добавьте новый файл с новым именем. Успех и ID черновика видны в логе GitHub Actions и карточке редакторской группы.
-
-Инструкции для браузерного Dot находятся в `dot-skill/SKILL.md`; пример входного JSON — `inbox/draft.example.json.example`. Дайте Dot права на создание/коммит JSON в `inbox/`; не просите его менять workflow или добавлять секреты.
+Для запуска текущей версии откройте [production README](https://github.com/Tor4narek/faberlab-telegram-bot/blob/prototype/dot-mcp/README.md). Контент и секреты хранятся вне репозитория.
 
 ---
-# Faber Lab — редактор Telegram-постов
+
+## Предыдущая версия редактора
 
 Реализация рубрики `#faber_технологии`. Dot отправляет готовый текст через `POST /api/drafts`; сервер сохраняет черновик, собирает обложку 1200×1000 по внутреннему макету с окном скриншота, а команда редактирует и публикует его через бота.
 

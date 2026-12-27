@@ -6,3 +6,5 @@
 .next/
 node_modules/
 .workflow-data/
+inbox/
+*.dump
